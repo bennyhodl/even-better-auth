@@ -1,6 +1,7 @@
 // Rust code used outside a server: upstream's provider factories
 // (`google(options)`, ...) and OAuth 2 helpers, served by Rust through one
 // `Standalone` instance with the bridge's HTTP client and callbacks.
+import { errors as joseErrors } from "upstream:jose";
 import { logger } from "upstream:@better-auth/core/env";
 import { APIError, BetterAuthError } from "upstream:@better-auth/core/error";
 import { isAPIError } from "upstream:@better-auth/core/utils/is-api-error";
@@ -36,7 +37,9 @@ const standalone = new Standalone({
 	// Upstream's providers log through core's shared logger.
 	log: (argsJson: string) => {
 		const [level, message, ...args] = fromRust(JSON.parse(argsJson));
-		(logger as any)[level](message, ...args);
+		// An error user code threw is logged as the object it threw.
+		const original = (a: any) => (a?.$thrown !== undefined ? unstash({ __thrown: a.$thrown }) : a);
+		(logger as any)[level](message, ...args.map(original));
 	},
 	invoke: async (id: number, argsJson: string) => {
 		const fn = registry.get(id);
@@ -66,9 +69,13 @@ function rethrow(e: any): never {
 	if (e?.__thrown !== undefined) throw unstash(e);
 	// A plain value upstream throws as is (`throw data`).
 	if (e?.__value !== undefined) throw JSON.parse(e.__value);
-	const err = new Error(e?.message ?? String(e));
-	err.name = e?.name ?? "Error";
-	throw err;
+	// Rust names an error after the `jose` class upstream would throw.
+	const Jose = (joseErrors as Record<string, any>)[e?.name];
+	if (Jose) {
+		const { claim, reason } = e.__cause ? JSON.parse(e.__cause) : ({} as any);
+		throw claim ? new Jose(e.message, undefined, claim, reason) : new Jose(e.message);
+	}
+	throw jsError(e);
 }
 
 /** The provider `id` built by Rust from `options`, as upstream's object. */
@@ -162,6 +169,49 @@ export async function rustDpop(name: string, input: any): Promise<{ ok?: any; er
 	try {
 		return JSON.parse(await standalone.dpop(name, JSON.stringify(encode(input))));
 	} catch (e) {
+		rethrow(e);
+	}
+}
+
+/** JS `jwksCacheKey` objects by the id Rust knows each as. */
+const cacheKeyIds = new WeakMap<object, number>();
+let nextCacheKey = 1;
+const collectedCacheKeys = new FinalizationRegistry<number>((id) => standalone.dropJwksCacheKey(id));
+export function jwksCacheKeyId(key: object): number {
+	let id = cacheKeyIds.get(key);
+	if (id === undefined) {
+		id = nextCacheKey++;
+		cacheKeyIds.set(key, id);
+		collectedCacheKeys.register(key, id);
+	}
+	return id;
+}
+
+/** Upstream's `jwksCache` map, as far as its tests use it. */
+export const rustJwksCache = {
+	get size() {
+		touch();
+		return standalone.jwksCacheSize();
+	},
+	clear() {
+		standalone.jwksCacheClear();
+	},
+};
+
+/**
+ * A helper of `core/oauth2/verify` in Rust. `apiError` builds the APIError
+ * for a failure, told whether Rust built it as an insufficient-scope error.
+ */
+export async function rustVerify(
+	name: string,
+	input: Record<string, unknown>,
+	apiError: (e: { status: any; body: any; insufficientScope?: boolean }) => Error,
+): Promise<any> {
+	touch();
+	try {
+		return JSON.parse(await standalone.verify(name, JSON.stringify(encode(input))));
+	} catch (e: any) {
+		if (e?.__json) throw apiError(JSON.parse(e.__json));
 		rethrow(e);
 	}
 }

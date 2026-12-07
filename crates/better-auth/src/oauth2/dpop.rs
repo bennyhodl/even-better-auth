@@ -239,13 +239,7 @@ pub async fn verify_proof(c: ProofCheck<'_>) -> std::result::Result<VerifiedProo
 		Some(Value::Object(m)) => m,
 		_ => return Err(proof_error("JWT Claims Set must be a top-level JSON object")),
 	};
-	crate::oauth2::jwks::check_claims(&payload, &Default::default()).map_err(|e| {
-		proof_error(match e {
-			crate::oauth2::jwks::VerifyError::Expired => "\"exp\" claim timestamp check failed".to_string(),
-			crate::oauth2::jwks::VerifyError::Claim(m) | crate::oauth2::jwks::VerifyError::Invalid(m) => m,
-			_ => "DPoP proof is invalid".to_string(),
-		})
-	})?;
+	crate::oauth2::jwks::check_claims(&payload, &Default::default()).map_err(|e| proof_error(e.message()))?;
 	let (htm, htu, jti) = (string_claim(&payload, "htm"), string_claim(&payload, "htu"), string_claim(&payload, "jti"));
 	let iat = payload.get("iat").and_then(Value::as_f64).filter(|f| f.is_finite());
 	let (Some(htm), Some(htu), Some(jti), Some(iat)) = (htm, htu, jti, iat) else {

@@ -18,8 +18,8 @@ macro_rules! identity {
 		fn options(&self) -> &$crate::social::ProviderOptions {
 			&self.0.options
 		}
-		fn http(&self) -> &dyn $crate::http_client::HttpClient {
-			self.0.http.as_ref()
+		fn http(&self) -> &$crate::http_client::SharedHttp {
+			&self.0.http
 		}
 	};
 }

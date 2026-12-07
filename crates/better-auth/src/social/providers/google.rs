@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 use super::super::{AuthorizationRequest, Base, CodeExchange, IdTokenConfig, Provider, ProviderOptions, UserInfo, UserInfoInput, user_map};
 use crate::error::{Error, Result};
-use crate::http_client::HttpClient;
+use crate::http_client::SharedHttp;
 use crate::oauth2::{self, Tokens};
 
 const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
@@ -36,8 +36,8 @@ impl Provider for Google {
 	fn options(&self) -> &ProviderOptions {
 		&self.0.options
 	}
-	fn http(&self) -> &dyn HttpClient {
-		self.0.http.as_ref()
+	fn http(&self) -> &SharedHttp {
+		&self.0.http
 	}
 
 	async fn create_authorization_url(&self, req: AuthorizationRequest) -> Result<url::Url> {

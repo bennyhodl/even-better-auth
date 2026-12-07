@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{field, or, placeholder_email, redirect, set_param, url_with_params};
 use crate::error::{Error, Result};
-use crate::http_client::{FetchRequest, FetchResult, HttpClient};
+use crate::http_client::{FetchRequest, FetchResult, SharedHttp};
 use crate::oauth2::{self, Tokens};
 use crate::runtime;
 use crate::social::{AuthorizationRequest, Base, CodeExchange, Provider, ProviderOptions, UserInfo, UserInfoInput, user_map};
@@ -70,8 +70,8 @@ impl Provider for WeChat {
 	fn options(&self) -> &ProviderOptions {
 		&self.0.options
 	}
-	fn http(&self) -> &dyn HttpClient {
-		self.0.http.as_ref()
+	fn http(&self) -> &SharedHttp {
+		&self.0.http
 	}
 
 	async fn create_authorization_url(&self, req: AuthorizationRequest) -> Result<url::Url> {

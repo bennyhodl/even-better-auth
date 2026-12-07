@@ -120,3 +120,21 @@ pub async fn sleep(ms: i64) {
 		let _ = rx.await;
 	}
 }
+
+/// Lets the host run what it has queued before the caller goes on. In WASM
+/// this awaits WebCrypto, the wait `jose` has while it checks a signature,
+/// so promises that settled meanwhile are seen in the order upstream sees
+/// them; fake timers leave it alone. A native server runs requests in
+/// parallel and has nothing to wait for.
+pub async fn yield_to_host() {
+	#[cfg(target_arch = "wasm32")]
+	{
+		let get = |target: &wasm_bindgen::JsValue, key: &str| js_sys::Reflect::get(target, &key.into()).ok();
+		let digest = get(&js_sys::global(), "crypto").and_then(|crypto| get(&crypto, "subtle")).and_then(|subtle| {
+			let digest = get(&subtle, "digest")?.dyn_into::<js_sys::Function>().ok()?;
+			digest.call2(&subtle, &"SHA-256".into(), &js_sys::Uint8Array::new_with_length(0)).ok()
+		});
+		let promise = js_sys::Promise::resolve(&digest.unwrap_or(wasm_bindgen::JsValue::UNDEFINED));
+		let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+	}
+}
