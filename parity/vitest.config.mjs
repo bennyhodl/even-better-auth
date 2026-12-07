@@ -1,0 +1,182 @@
+// Runs upstream better-auth's own test files against our server.
+//
+// The redirect plugin swaps the upstream modules that construct the server
+// (`betterAuth`, `getTestInstance`, ...) for the shims in ./shim. Everything
+// else the tests import stays upstream code: the client, test helpers, the
+// database drivers. A shim reaches an original by importing it with the
+// `?upstream` suffix, which the plugin never redirects.
+import path from "node:path";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const upstream = path.resolve(here, "../upstream/better-auth");
+const shimDir = path.join(here, "shim");
+const upstreamImporter = path.join(upstream, "packages/better-auth/src/index.ts");
+
+/** upstream source file -> shim file */
+const redirects = new Map(
+	Object.entries({
+		"packages/better-auth/src/auth/full.ts": "auth-full.ts",
+		"packages/better-auth/src/auth/minimal.ts": "auth-minimal.ts",
+		// Pure helpers, served by the Rust implementations.
+		"packages/core/src/utils/host.ts": "mod/core-utils-host.ts",
+		"packages/core/src/utils/ip.ts": "mod/core-utils-ip.ts",
+		"packages/core/src/utils/url.ts": "mod/core-utils-url.ts",
+		"packages/core/src/utils/email.ts": "mod/core-utils-email.ts",
+		"packages/better-auth/src/utils/url.ts": "mod/ba-utils-url.ts",
+		"packages/better-auth/src/utils/wildcard.ts": "mod/ba-wildcard.ts",
+		"packages/better-auth/src/auth/trusted-origins.ts": "mod/ba-trusted-origins.ts",
+		"packages/better-auth/src/crypto/password.ts": "mod/ba-crypto-password.ts",
+		"packages/better-auth/src/crypto/index.ts": "mod/ba-crypto-index.ts",
+		"packages/better-auth/src/crypto/jwt.ts": "mod/ba-crypto-jwt.ts",
+		"packages/core/src/oauth2/create-authorization-url.ts": "mod/core-oauth2-create-authorization-url.ts",
+		"packages/core/src/oauth2/validate-authorization-code.ts": "mod/core-oauth2-validate-authorization-code.ts",
+		"packages/core/src/oauth2/refresh-access-token.ts": "mod/core-oauth2-refresh-access-token.ts",
+		"packages/core/src/oauth2/basic-credentials.ts": "mod/core-oauth2-basic-credentials.ts",
+		"packages/core/src/oauth2/utils.ts": "mod/core-oauth2-utils.ts",
+		"packages/core/src/db/database-index.ts": "mod/core-db-database-index.ts",
+		"packages/core/src/db/schema-diff.ts": "mod/core-db-schema-diff.ts",
+		"packages/core/src/env/logger.ts": "mod/core-env-logger.ts",
+		"packages/better-auth/src/oauth2/account-key.ts": "mod/ba-oauth2-account-key.ts",
+		"packages/better-auth/src/oauth2/utils.ts": "mod/ba-oauth2-utils.ts",
+		"packages/better-auth/src/cookies/cookie-utils.ts": "mod/ba-cookies-cookie-utils.ts",
+		"packages/better-auth/src/cookies/index.ts": "mod/ba-cookies-index.ts",
+		"packages/better-auth/src/context/secret-utils.ts": "mod/ba-context-secret-utils.ts",
+		"packages/better-auth/src/context/helpers.ts": "mod/ba-context-helpers.ts",
+		"packages/better-auth/src/context/init.ts": "mod/ba-context-init.ts",
+		"packages/better-auth/src/context/init-minimal.ts": "mod/ba-context-init-minimal.ts",
+		"packages/better-auth/src/api/to-auth-endpoints.ts": "mod/ba-api-to-auth-endpoints.ts",
+		"packages/better-auth/src/api/index.ts": "mod/ba-api-index.ts",
+		// The api-key plugin object hides its options; the native port needs them.
+		"packages/api-key/src/index.ts": "mod/api-key-index.ts",
+	}).map(([from, to]) => [
+		path.join(upstream, from),
+		path.join(shimDir, to),
+	]),
+);
+
+const providersDir = path.join(upstream, "packages/core/src/social-providers");
+const PROVIDER_PREFIX = "\0eba-provider:";
+
+/**
+ * A provider module (`social-providers/google.ts`): upstream's exports, with
+ * its factory (named after the provider id) building the Rust provider.
+ */
+function providerModule(file) {
+	const source = readFileSync(file, "utf8");
+	const factories = [...source.matchAll(/^export const (\w+) = \(/gm)].map((m) => m[1]);
+	const ids = [...source.matchAll(/^\s*id: "([\w-]+)"/gm)].map((m) => m[1]);
+	const factory = factories.find((f) => ids.includes(f)) ?? factories.at(-1);
+	return [
+		`export * from ${JSON.stringify(`${file}?upstream`)};`,
+		`import { rustProvider } from ${JSON.stringify(path.join(shimDir, "standalone.ts"))};`,
+		`export const ${factory} = (options) => rustProvider(${JSON.stringify(factory)}, options);`,
+	].join("\n");
+}
+
+function isProviderFile(file) {
+	return (
+		path.dirname(file) === providersDir &&
+		file.endsWith(".ts") &&
+		!file.endsWith(".test.ts") &&
+		path.basename(file) !== "index.ts"
+	);
+}
+
+function redirectPlugin() {
+	return {
+		name: "even-better-auth:redirect",
+		enforce: "pre",
+		async resolveId(source, importer, options) {
+			// `upstream:<specifier>` resolves a bare import the way upstream's
+			// own source does, so shims share module instances with tests.
+			if (source.startsWith("upstream:")) {
+				return this.resolve(source.slice("upstream:".length), upstreamImporter, {
+					...options,
+					skipSelf: true,
+				});
+			}
+			if (source.endsWith("?upstream")) return null;
+			const resolved = await this.resolve(source, importer, {
+				...options,
+				skipSelf: true,
+			});
+			if (!resolved) return null;
+			const file = resolved.id.split("?")[0];
+			if (isProviderFile(file)) return PROVIDER_PREFIX + file;
+			const target = redirects.get(file);
+			return target ? { id: target } : null;
+		},
+		load(id) {
+			if (id.startsWith(PROVIDER_PREFIX)) return providerModule(id.slice(PROVIDER_PREFIX.length));
+			return null;
+		},
+	};
+}
+
+/** Settings shared by both projects, on top of each upstream package config. */
+const shared = {
+	// PARITY_MODE=upstream runs the same files against upstream's own server.
+	plugins: process.env.PARITY_MODE === "upstream" ? [] : [redirectPlugin()],
+	ssr: { resolve: { conditions: ["dev-source"] } },
+};
+
+export default {
+	test: {
+		root: upstream,
+		projects: [
+			{
+				...shared,
+				extends: path.join(upstream, "packages/better-auth/vitest.config.ts"),
+				test: {
+					name: "better-auth",
+					root: path.join(upstream, "packages/better-auth"),
+					exclude: [
+						"**/node_modules/**",
+						"**/dist/**",
+						"**/src/adapters/**/*.test.ts",
+						"**/src/plugins/**",
+					],
+				},
+			},
+			{
+				// Upstream's tests of the plugins ported to Rust. Not part of the
+				// gate yet: organization is only partly ported.
+				...shared,
+				extends: path.join(upstream, "packages/better-auth/vitest.config.ts"),
+				test: {
+					name: "plugins",
+					root: path.join(upstream, "packages/better-auth"),
+					include: ["src/plugins/{multi-session,email-otp,organization}/**/*.test.ts"],
+				},
+			},
+			{
+				...shared,
+				extends: path.join(upstream, "packages/api-key/vitest.config.ts"),
+				test: {
+					name: "api-key",
+					root: path.join(upstream, "packages/api-key"),
+				},
+			},
+			{
+				// Scratch tests for debugging the bridge; not part of the gate.
+				...shared,
+				extends: path.join(upstream, "packages/better-auth/vitest.config.ts"),
+				test: {
+					name: "probe",
+					root: path.join(here, "probe"),
+					include: ["**/*.test.ts"],
+				},
+			},
+			{
+				...shared,
+				extends: path.join(upstream, "packages/core/vitest.config.ts"),
+				test: {
+					name: "core",
+					root: path.join(upstream, "packages/core"),
+				},
+			},
+		],
+	},
+};

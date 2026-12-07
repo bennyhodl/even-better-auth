@@ -1,0 +1,4 @@
+[submodule "upstream/better-auth"]
+	path = upstream/better-auth
+	url = https://github.com/better-auth/better-auth.git
+	shallow = true

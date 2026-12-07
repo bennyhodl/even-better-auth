@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["crates/better-auth", "crates/better-auth-macros", "crates/better-auth-wasm"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/bennyhodl/even-better-auth"
+rust-version = "1.88"
+
+[profile.release]
+opt-level = "s"
+lto = true
+
+# Dependencies (scrypt, ciphers) are far too slow unoptimized; our own crates
+# stay debuggable.
+[profile.dev.package."*"]
+opt-level = 3

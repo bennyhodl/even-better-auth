@@ -1,0 +1,9 @@
+{
+  "name": "even-better-auth-parity",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "devDependencies": {
+    "@rolldown/binding-wasm32-wasi": "1.2.18"
+  }
+}
