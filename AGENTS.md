@@ -44,9 +44,12 @@ Two suites check the port, and both must stay green.
 ```sh
 cargo test -p better-auth --features sqlx-sqlite,sqlx-postgres,tower,reqwest
 POSTGRES_URL=postgres://... cargo test -p better-auth --features sqlx-sqlite,sqlx-postgres,tower,reqwest -- --ignored
-cargo clippy --workspace --all-targets --features better-auth/sqlx-sqlite,better-auth/sqlx-postgres,better-auth/tower,better-auth/reqwest
+cargo fmt --all --check
+cargo clippy --workspace --exclude better-auth-wasm --all-targets --features better-auth/sqlx-sqlite,better-auth/sqlx-postgres,better-auth/tower,better-auth/reqwest -- -D warnings
 cargo clippy -p better-auth-wasm --target wasm32-unknown-unknown
 ```
+
+The WASM crate builds only for `wasm32-unknown-unknown`, so the native clippy run leaves it out and the second command checks it.
 
 **Parity**, upstream's own tests against the WASM build:
 
