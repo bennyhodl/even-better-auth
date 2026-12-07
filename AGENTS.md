@@ -63,6 +63,7 @@ Rules:
 - **Never** skip, weaken or delete a test to get green, native or upstream. When a test breaks, find out which change broke it and why.
 - Exclusions go in `parity/scope.json`, each with a reason. Adding one needs a maintainer's approval in the PR.
 - Commit `results.json` and `upstream.json` from a full run. The runner lists regressions against the previous run, so a PR's diff shows what it changed.
+- CI (`.github/workflows/ci.yml`) runs the commands above. Until the gate is at 100%, its parity job fails when a test that passes on the base branch stops passing (`node parity/run.ts --baseline=<the base's results.json>`), or when the committed `results.json` differs from what the run produced.
 - Prefer end-to-end tests: an HTTP request or a typed API call against a real database, rather than tests of internals.
 
 ## Style

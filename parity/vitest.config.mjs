@@ -6,12 +6,13 @@
 // database drivers. A shim reaches an original by importing it with the
 // `?upstream` suffix, which the plugin never redirects.
 import path from "node:path";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const upstream = path.resolve(here, "../upstream/better-auth");
 const shimDir = path.join(here, "shim");
+const probeDir = path.join(here, "probe");
 const upstreamImporter = path.join(upstream, "packages/better-auth/src/index.ts");
 
 /** upstream source file -> shim file */
@@ -115,10 +116,57 @@ function redirectPlugin() {
 	};
 }
 
+/** workspace package name -> its directory and `exports` map */
+const workspace = new Map(
+	readdirSync(path.join(upstream, "packages")).flatMap((name) => {
+		const dir = path.join(upstream, "packages", name);
+		const manifest = path.join(dir, "package.json");
+		if (!existsSync(manifest)) return [];
+		const pkg = JSON.parse(readFileSync(manifest, "utf8"));
+		return [[pkg.name, { dir, exports: pkg.exports ?? {} }]];
+	}),
+);
+
+/**
+ * Resolves imports of upstream's workspace packages to their source, through
+ * the `dev-source` entry of `exports`. `ssr.resolve.conditions` does this for
+ * tests in the node environment only. Tests in a browser environment
+ * (`client/*.test.ts`) would load each package's `dist/`: a build the runner
+ * would need first, and one the redirects above never see.
+ */
+function workspaceSourcePlugin() {
+	return {
+		name: "even-better-auth:workspace-source",
+		enforce: "pre",
+		resolveId(source) {
+			const [name, subpath] = source.match(/^((?:@[^/]+\/)?[^/]+)(?:\/(.*))?$/)?.slice(1) ?? [];
+			const pkg = workspace.get(name);
+			if (!pkg) return null;
+			const key = subpath ? `./${subpath}` : ".";
+			for (const [pattern, target] of Object.entries(pkg.exports)) {
+				const file = target?.["dev-source"];
+				if (!file) continue;
+				if (pattern === key) return path.join(pkg.dir, file);
+				const [before, after] = pattern.split("*");
+				if (after !== undefined && key.startsWith(before) && key.endsWith(after)) {
+					const star = key.slice(before.length, key.length - after.length);
+					return path.join(pkg.dir, file.replace("*", star));
+				}
+			}
+			return null;
+		},
+	};
+}
+
 /** Settings shared by both projects, on top of each upstream package config. */
 const shared = {
 	// PARITY_MODE=upstream runs the same files against upstream's own server.
-	plugins: process.env.PARITY_MODE === "upstream" ? [] : [redirectPlugin()],
+	// The redirects come first: they resolve through the plugins after them,
+	// then look the resolved file up.
+	plugins: [
+		...(process.env.PARITY_MODE === "upstream" ? [] : [redirectPlugin()]),
+		workspaceSourcePlugin(),
+	],
 	ssr: { resolve: { conditions: ["dev-source"] } },
 };
 
@@ -159,16 +207,21 @@ export default {
 					root: path.join(upstream, "packages/api-key"),
 				},
 			},
-			{
-				// Scratch tests for debugging the bridge; not part of the gate.
-				...shared,
-				extends: path.join(upstream, "packages/better-auth/vitest.config.ts"),
-				test: {
-					name: "probe",
-					root: path.join(here, "probe"),
-					include: ["**/*.test.ts"],
-				},
-			},
+			// Scratch tests for debugging the bridge; not part of the gate. The
+			// directory is gitignored, and vitest refuses a root that is missing.
+			...(existsSync(probeDir)
+				? [
+						{
+							...shared,
+							extends: path.join(upstream, "packages/better-auth/vitest.config.ts"),
+							test: {
+								name: "probe",
+								root: probeDir,
+								include: ["**/*.test.ts"],
+							},
+						},
+					]
+				: []),
 			{
 				...shared,
 				extends: path.join(upstream, "packages/core/vitest.config.ts"),

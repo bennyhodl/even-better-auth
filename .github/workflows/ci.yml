@@ -1,0 +1,203 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  DO_NOT_TRACK: 1
+  TURBO_TELEMETRY_DISABLED: 1
+
+# The commands are the ones in AGENTS.md. Change them there and here together.
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup default stable
+
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Clippy (workspace)
+        run: cargo clippy --workspace --all-targets --features better-auth/sqlx-sqlite,better-auth/sqlx-postgres,better-auth/tower,better-auth/reqwest
+
+      - name: Clippy (WASM)
+        run: cargo clippy -p better-auth-wasm --target wasm32-unknown-unknown
+
+  test:
+    name: Native tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: better_auth
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Test
+        run: cargo test -p better-auth --features sqlx-sqlite,sqlx-postgres,tower,reqwest
+
+      - name: Test against Postgres
+        env:
+          POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/better_auth
+        run: cargo test -p better-auth --features sqlx-sqlite,sqlx-postgres,tower,reqwest -- --ignored
+
+  parity:
+    name: Parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # The database upstream's `testWith: "postgres"` tests connect to. The
+    # scoreboard is taken with this one service; the suites that need MySQL,
+    # MongoDB or the Postgres on port 5433 are recorded as skipped.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: better_auth
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U user -d better_auth"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+          # The parent commit holds the scoreboard this run is compared with.
+          fetch-depth: 2
+
+      - name: Check upstream.json was taken at the pinned commit
+        run: |
+          pinned="$(git -C upstream/better-auth rev-parse HEAD)"
+          recorded="$(jq -r .commit parity/upstream.json)"
+          if [ "$pinned" != "$recorded" ]; then
+            echo "::error file=parity/upstream.json::upstream.json was taken at $recorded but upstream/better-auth is pinned at $pinned. Run \`node parity/run.ts\` and commit upstream.json and results.json."
+            exit 1
+          fi
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # build.sh needs the CLI at exactly the version of the wasm-bindgen crate.
+      - name: Read the wasm-bindgen version
+        id: wasm-bindgen
+        run: echo "version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')" >> "$GITHUB_OUTPUT"
+
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
+          fallback: none
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: parity/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: upstream/better-auth/.nvmrc
+          cache: pnpm
+          cache-dependency-path: |
+            parity/pnpm-lock.yaml
+            upstream/better-auth/pnpm-lock.yaml
+
+      - name: Install upstream's dependencies
+        working-directory: upstream/better-auth
+        run: pnpm install --frozen-lockfile
+
+      - name: Install the runner's dependencies
+        working-directory: parity
+        run: pnpm install --frozen-lockfile
+
+      # Upstream is not built: parity/vitest.config.mjs resolves its packages
+      # to their source.
+      - name: Build the WASM server
+        run: ./parity/build.sh
+
+      # The gate is not at 100% yet, so the run is judged against the base
+      # branch: the pull request's base, or the previous commit on a push.
+      #
+      # CI is unset because upstream's MySQL and MongoDB suites run whenever it
+      # is set, and the scoreboard records them as skipped (see `services`).
+      - name: Run upstream's tests against the WASM server
+        id: run
+        run: |
+          baseline="$RUNNER_TEMP/baseline-results.json"
+          git show HEAD^1:parity/results.json > "$baseline" 2>/dev/null || cp parity/results.json "$baseline"
+          status=0
+          env -u CI node parity/run.ts --baseline="$baseline" | tee "$RUNNER_TEMP/parity.log" || status=$?
+          grep '^Gate:' "$RUNNER_TEMP/parity.log" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
+
+      - name: Check the committed scoreboard matches this run
+        if: success() || steps.run.outcome == 'failure'
+        run: |
+          if ! git diff --exit-code -- parity/results.json parity/upstream.json; then
+            echo "::error file=parity/results.json::The committed scoreboard differs from this run. Run \`node parity/run.ts\` and commit results.json and upstream.json."
+            exit 1
+          fi
