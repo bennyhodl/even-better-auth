@@ -68,13 +68,7 @@ impl Inner {
 		Ok(())
 	}
 
-	pub(crate) async fn create_with_hooks(
-		&self,
-		scope: &Scope,
-		data: Record,
-		model: &str,
-		custom: Option<Custom<Record>>,
-	) -> Result<Option<Record>> {
+	pub(crate) async fn create_with_hooks(&self, scope: &Scope, data: Record, model: &str, custom: Option<Custom<Record>>) -> Result<Option<Record>> {
 		let Some(actual) = self.run_before(scope, model, Op::Create, data).await? else {
 			return Ok(None);
 		};
@@ -108,24 +102,14 @@ impl Inner {
 			Some(c) => (c.run)(actual.clone()).await?.and_then(as_record),
 			None => None,
 		};
-		let updated = if execute_main {
-			scope.adapter().update(model, &r#where, actual).await?
-		} else {
-			custom_updated
-		};
+		let updated = if execute_main { scope.adapter().update(model, &r#where, actual).await? } else { custom_updated };
 		let value = updated.clone().map(Value::Object).unwrap_or(Value::Null);
 		self.queue_after(scope, model, Op::Update, value).await?;
 		Ok(updated)
 	}
 
 	/// Returns the adapter's count, or `None` when a hook cancelled.
-	pub(crate) async fn update_many_with_hooks(
-		&self,
-		scope: &Scope,
-		data: Record,
-		r#where: Vec<Where>,
-		model: &str,
-	) -> Result<Option<i64>> {
+	pub(crate) async fn update_many_with_hooks(&self, scope: &Scope, data: Record, r#where: Vec<Where>, model: &str) -> Result<Option<i64>> {
 		let Some(actual) = self.run_before(scope, model, Op::Update, data).await? else {
 			return Ok(None);
 		};
@@ -172,11 +156,8 @@ impl Inner {
 		model: &str,
 		custom: Option<Custom<Vec<Where>>>,
 	) -> Result<Option<i64>> {
-		let entities = scope
-			.adapter()
-			.find_many(FindMany { model: model.into(), r#where: r#where.clone(), ..Default::default() })
-			.await
-			.unwrap_or_default();
+		let entities =
+			scope.adapter().find_many(FindMany { model: model.into(), r#where: r#where.clone(), ..Default::default() }).await.unwrap_or_default();
 		let befores = self.befores(model, Op::Delete);
 		for e in &entities {
 			if self.delete_cancelled(scope, &befores, e).await? {

@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use super::group_a_util::{self as util, identity};
 use crate::error::{Error, Result};
-use crate::http_client::{FetchRequest};
+use crate::http_client::FetchRequest;
 use crate::oauth2::{self, TokenEndpointAuth, Tokens};
 use crate::social::{AuthorizationRequest, Base, CodeExchange, IdTokenConfig, Provider, UserInfo, UserInfoInput, user_map};
 
@@ -129,9 +129,7 @@ impl Provider for Microsoft {
 		let Some(id_token) = tokens.id_token.as_deref().filter(|t| !t.is_empty()) else { return Ok(None) };
 		let user = util::decode_jwt(id_token)?;
 		if user.get("oid").and_then(Value::as_str).is_none_or(|oid| oid.trim().is_empty()) {
-			self.0
-				.logger
-				.error("Microsoft Entra ID token did not include a valid oid claim; unable to resolve a stable account identifier.");
+			self.0.logger.error("Microsoft Entra ID token did not include a valid oid claim; unable to resolve a stable account identifier.");
 			return Ok(None);
 		}
 		let o = &self.0.options;

@@ -64,7 +64,11 @@ impl<A: Auth> AuthService<A> {
 		let ctx = self.auth.context();
 		let path_and_query = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
 		let base_path = ctx.base_path.trim_end_matches('/');
-		let path = if base_path.is_empty() || path_and_query == base_path || path_and_query.starts_with(&format!("{base_path}/")) || path_and_query.starts_with(&format!("{base_path}?")) {
+		let path = if base_path.is_empty()
+			|| path_and_query == base_path
+			|| path_and_query.starts_with(&format!("{base_path}/"))
+			|| path_and_query.starts_with(&format!("{base_path}?"))
+		{
 			path_and_query.to_string()
 		} else {
 			format!("{base_path}{path_and_query}")

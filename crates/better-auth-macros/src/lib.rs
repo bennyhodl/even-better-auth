@@ -91,13 +91,20 @@ fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 					"index" => col.index = true,
 					"sortable" => col.sortable = true,
 					"bigint" => col.bigint = true,
-					_ => return Err(meta.error("unknown #[field] option; expected kind, required, input, returned, unique, index, sortable, bigint, field_name or default")),
+					_ => {
+						return Err(meta.error(
+							"unknown #[field] option; expected kind, required, input, returned, unique, index, sortable, bigint, field_name or default",
+						));
+					}
 				}
 				Ok(())
 			})?;
 		}
 		if col.kind.is_empty() && !explicit_kind {
-			return Err(syn::Error::new_spanned(&field.ty, "can't infer the column type; add #[field(kind = \"string\")] (or number, boolean, date, json, string[], number[])"));
+			return Err(syn::Error::new_spanned(
+				&field.ty,
+				"can't infer the column type; add #[field(kind = \"string\")] (or number, boolean, date, json, string[], number[])",
+			));
 		}
 		columns.push(col);
 	}
@@ -251,7 +258,10 @@ fn rename(name: &str, rule: Option<&str>, span: &syn::Field) -> syn::Result<Stri
 		Some("kebab-case") => name.replace('_', "-"),
 		Some("SCREAMING-KEBAB-CASE") => name.replace('_', "-").to_uppercase(),
 		Some(other) => {
-			return Err(syn::Error::new(span.ident.as_ref().map(|i| i.span()).unwrap_or_else(Span::call_site), format!("unknown serde rename_all rule \"{other}\"")));
+			return Err(syn::Error::new(
+				span.ident.as_ref().map(|i| i.span()).unwrap_or_else(Span::call_site),
+				format!("unknown serde rename_all rule \"{other}\""),
+			));
 		}
 	})
 }

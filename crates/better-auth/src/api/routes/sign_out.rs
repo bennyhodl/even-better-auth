@@ -72,10 +72,8 @@ async fn provider_logout_url(ctx: &mut Ctx, user_id: &str) -> Option<String> {
 		return None;
 	}
 	logout.sort_by_key(|a| std::cmp::Reverse(a.get("updatedAt").and_then(crate::time::to_ms).unwrap_or(0)));
-	let post_logout = ctx
-		.body_str("callbackURL")
-		.and_then(|cb| url::Url::parse(&ctx.auth.base_url).ok().and_then(|b| b.join(cb).ok()))
-		.map(|u| u.to_string());
+	let post_logout =
+		ctx.body_str("callbackURL").and_then(|cb| url::Url::parse(&ctx.auth.base_url).ok().and_then(|b| b.join(cb).ok())).map(|u| u.to_string());
 	let state = ctx.body_str("state").map(String::from);
 	let mut seen = std::collections::HashSet::new();
 	for a in logout {

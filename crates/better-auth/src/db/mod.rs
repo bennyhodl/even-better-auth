@@ -10,11 +10,11 @@
 //! secondary-storage mirroring, the way `internalAdapter` does upstream.
 
 mod hooks;
+pub mod indexes;
 mod internal;
 pub mod schema;
-mod scope;
-pub mod indexes;
 pub mod schema_check;
+mod scope;
 pub mod secondary;
 pub mod sql;
 
@@ -134,13 +134,7 @@ pub trait Adapter: MaybeSend + MaybeSync {
 	async fn consume_one(&self, model: &str, r#where: &[Where]) -> Result<Option<Record>>;
 	/// Atomically adds `increment` to numeric fields and assigns `set` on the
 	/// one row matching `where`, returning it, or `None` when none matches.
-	async fn increment_one(
-		&self,
-		model: &str,
-		r#where: &[Where],
-		increment: Map<String, Value>,
-		set: Record,
-	) -> Result<Option<Record>>;
+	async fn increment_one(&self, model: &str, r#where: &[Where], increment: Map<String, Value>, set: Record) -> Result<Option<Record>>;
 	/// Runs `work` against a transaction. Adapters without transactions run
 	/// it against themselves.
 	async fn transaction(&self, work: TransactionWork<'_>) -> Result<()>;
@@ -169,8 +163,7 @@ pub trait Adapter: MaybeSend + MaybeSync {
 }
 
 /// The body of a transaction: given the transaction's adapter, do the work.
-pub type TransactionWork<'a> =
-	Box<crate::dyn_send!(FnOnce(std::sync::Arc<dyn Adapter>) -> BoxFuture<'a, Result<()>> + 'a)>;
+pub type TransactionWork<'a> = Box<crate::dyn_send!(FnOnce(std::sync::Arc<dyn Adapter>) -> BoxFuture<'a, Result<()>> + 'a)>;
 
 /// Takes `key` out of `map`. With `js-json` the other keys keep their
 /// order, as after `delete` on a JavaScript object.

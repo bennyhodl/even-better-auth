@@ -26,9 +26,7 @@ type Func = crate::dyn_send_sync!(Fn(Vec<Value>) -> BoxFuture<'static, Result<Va
 pub struct Callback(Arc<Func>);
 
 impl Callback {
-	pub fn new(
-		f: impl Fn(Vec<Value>) -> BoxFuture<'static, Result<Value>> + MaybeSend + MaybeSync + 'static,
-	) -> Self {
+	pub fn new(f: impl Fn(Vec<Value>) -> BoxFuture<'static, Result<Value>> + MaybeSend + MaybeSync + 'static) -> Self {
 		Callback(Arc::new(f))
 	}
 
@@ -66,10 +64,7 @@ pub fn with_resolver<T>(resolver: impl Fn(u64) -> Callback + 'static, f: impl Fn
 impl<'de> Deserialize<'de> for Callback {
 	fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
 		let v = Value::deserialize(d)?;
-		let id = v
-			.get("$fn")
-			.and_then(Value::as_u64)
-			.ok_or_else(|| D::Error::custom("expected a function"))?;
+		let id = v.get("$fn").and_then(Value::as_u64).ok_or_else(|| D::Error::custom("expected a function"))?;
 		RESOLVER.with(|r| match r.borrow().as_ref() {
 			Some(resolve) => Ok(resolve(id)),
 			None => Err(D::Error::custom("no callback resolver installed")),

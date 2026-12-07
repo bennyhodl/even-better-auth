@@ -352,7 +352,8 @@ mod tests {
 	async fn a_proof_is_accepted_once_and_names_its_key() {
 		let store = MemoryReplayStore::default();
 		let (jwt, jwk) = proof("ES256", claims("POST", "https://as.example/token?x=1"));
-		let check = || ProofCheck { proof_jwt: &jwt, method: "post", url: "https://as.example/token", replay_store: Some(&store), ..Default::default() };
+		let check =
+			|| ProofCheck { proof_jwt: &jwt, method: "post", url: "https://as.example/token", replay_store: Some(&store), ..Default::default() };
 		let verified = verify_proof(check()).await.unwrap();
 		assert_eq!(verified.jkt, crate::jose::thumbprint(&jwk).unwrap());
 		assert_eq!(verified.htu, "https://as.example/token");

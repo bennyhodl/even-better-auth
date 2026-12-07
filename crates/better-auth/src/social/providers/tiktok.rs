@@ -25,10 +25,7 @@ impl Tiktok {
 		set_param(&mut body, "client_secret", self.0.options.client_secret.as_deref().unwrap_or("undefined"));
 		TokenRequest {
 			body,
-			headers: vec![
-				("content-type".into(), "application/x-www-form-urlencoded".into()),
-				("accept".into(), "application/json".into()),
-			],
+			headers: vec![("content-type".into(), "application/x-www-form-urlencoded".into()), ("accept".into(), "application/json".into())],
 		}
 	}
 }
@@ -107,7 +104,8 @@ impl Provider for Tiktok {
 		if let Some(r) = self.0.user_info_override(tokens).await {
 			return r;
 		}
-		let url = format!("https://open.tiktokapis.com/v2/user/info/?fields={}", ["open_id", "avatar_large_url", "display_name", "username"].join(","));
+		let url =
+			format!("https://open.tiktokapis.com/v2/user/info/?fields={}", ["open_id", "avatar_large_url", "display_name", "username"].join(","));
 		let headers = [("authorization", bearer(tokens))];
 		let Some(profile) = self.0.get_json(&url, &headers).await? else { return Ok(None) };
 		let Some(tt_user) = profile.pointer("/data/user") else {

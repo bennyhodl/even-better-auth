@@ -62,9 +62,7 @@ impl Provider for Vercel {
 	async fn validate_authorization_code(&self, req: CodeExchange) -> Result<Option<Tokens>> {
 		let call = token_call(&self.0, "https://api.vercel.com/login/oauth/token", self.0.options.token_auth(), true);
 		let redirect = super::redirect(&self.0, &req.redirect_uri);
-		oauth2::validate_authorization_code(self.0.http.as_ref(), &call, &req.code, req.code_verifier.as_deref(), &redirect, None)
-			.await
-			.map(Some)
+		oauth2::validate_authorization_code(self.0.http.as_ref(), &call, &req.code, req.code_verifier.as_deref(), &redirect, None).await.map(Some)
 	}
 
 	/// Upstream defines no `refreshAccessToken`, even when the user sets one.

@@ -21,12 +21,7 @@ pub struct Bearer {
 
 impl Bearer {
 	pub fn new(options: &PluginOptions) -> Self {
-		let require_signature = options
-			.rest
-			.get("options")
-			.and_then(|o| o.get("requireSignature"))
-			.and_then(Value::as_bool)
-			.unwrap_or(false);
+		let require_signature = options.rest.get("options").and_then(|o| o.get("requireSignature")).and_then(Value::as_bool).unwrap_or(false);
 		Bearer { require_signature }
 	}
 }
@@ -66,12 +61,7 @@ fn before(ctx: &mut Ctx, require_signature: bool) -> HookResult {
 	if !crypto::verify_hmac_base64url(&ctx.auth.secret, value, sig) {
 		return Ok(None);
 	}
-	let mut headers = ctx
-		.request
-		.as_ref()
-		.map(|r| r.headers.clone())
-		.or_else(|| ctx.headers.clone())
-		.unwrap_or_default();
+	let mut headers = ctx.request.as_ref().map(|r| r.headers.clone()).or_else(|| ctx.headers.clone()).unwrap_or_default();
 	let name = ctx.auth.cookies.session_token.name.clone();
 	set_request_cookie(&mut headers, &name, &decoded);
 	ctx.set_headers(headers);
@@ -88,12 +78,7 @@ fn after(ctx: &mut Ctx) -> HookResult {
 	if token.is_empty() || cookies::set_cookie_max_age(&entry) == Some(0) {
 		return Ok(None);
 	}
-	let exposed = ctx
-		.response_headers
-		.get("access-control-expose-headers")
-		.and_then(|v| v.to_str().ok())
-		.unwrap_or_default()
-		.to_string();
+	let exposed = ctx.response_headers.get("access-control-expose-headers").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
 	let mut set: Vec<String> = exposed.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
 	if !set.iter().any(|s| s == "set-auth-token") {
 		set.push("set-auth-token".into());

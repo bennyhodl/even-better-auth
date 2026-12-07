@@ -61,7 +61,9 @@ impl CookieCacheSigner for CallbackCookieCacheSigner {
 	}
 	async fn verify(&self, ctx: &crate::api::Ctx, value: &str) -> Result<Option<(crate::db::Record, i64)>> {
 		let verified = self.verify.call(vec![ctx.external_view(), serde_json::json!(value)]).await?;
-		let (Some(payload), Some(expires_at)) = (verified.get("payload").and_then(serde_json::Value::as_object), crate::time::to_ms(&verified["expiresAt"])) else {
+		let (Some(payload), Some(expires_at)) =
+			(verified.get("payload").and_then(serde_json::Value::as_object), crate::time::to_ms(&verified["expiresAt"]))
+		else {
 			return Ok(None);
 		};
 		Ok(Some((payload.clone(), expires_at)))
@@ -138,10 +140,7 @@ pub fn parse_secrets_env(value: &str) -> Result<Vec<VersionedSecret>> {
 				)));
 			};
 			let version = crate::js::parse_int(v).and_then(|n| u32::try_from(n).ok()).ok_or_else(|| {
-				Error::config(format!(
-					"Invalid version in BETTER_AUTH_SECRETS entry at position {}. Version must be a non-negative integer.",
-					i + 1
-				))
+				Error::config(format!("Invalid version in BETTER_AUTH_SECRETS entry at position {}. Version must be a non-negative integer.", i + 1))
 			})?;
 			let s = s.trim();
 			if s.is_empty() {
@@ -309,15 +308,8 @@ impl AuthContext {
 			logger.error(&message);
 		}
 		let plugin_hooks: Vec<_> = plugins.iter().filter_map(|p| p.hooks()).collect();
-		let internal = InternalAdapter::new(
-			options.clone(),
-			schema.clone(),
-			secondary.clone(),
-			plugin_hooks,
-			hooks.clone(),
-			ids.clone(),
-			logger.clone(),
-		);
+		let internal =
+			InternalAdapter::new(options.clone(), schema.clone(), secondary.clone(), plugin_hooks, hooks.clone(), ids.clone(), logger.clone());
 		let mut ctx = AuthContext {
 			app_name: options.app_name.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| "Better Auth".into()),
 			base_url: base_url.unwrap_or_default(),
@@ -443,9 +435,7 @@ fn validate_secret(secret: &str, logger: &Logger) -> Result<()> {
 		));
 	}
 	if secret.is_empty() {
-		return Err(Error::config(
-			"BETTER_AUTH_SECRET is missing. Set it in your environment or pass `secret` to betterAuth({ secret }).",
-		));
+		return Err(Error::config("BETTER_AUTH_SECRET is missing. Set it in your environment or pass `secret` to betterAuth({ secret })."));
 	}
 	if secret.len() < 32 {
 		logger.warn("[better-auth] Warning: your BETTER_AUTH_SECRET should be at least 32 characters long for adequate security. Generate one with `npx auth secret` or `openssl rand -base64 32`.");
@@ -508,7 +498,8 @@ pub async fn trusted_origins(options: &Options, request: Option<serde_json::Valu
 			let headers = req.map(|r| crate::api::external::pairs_to_headers(&r["headers"])).unwrap_or_default();
 			let source = req.map(|r| url::Source { headers: &headers, url: r.get("url").and_then(serde_json::Value::as_str) });
 			let base_path = options.base_path.as_deref().unwrap_or("/api/auth");
-			if let Some(origin) = url::get_base_url(configured, Some(base_path), source, true, false).ok().flatten().and_then(|u| url::get_origin(&u)) {
+			if let Some(origin) = url::get_base_url(configured, Some(base_path), source, true, false).ok().flatten().and_then(|u| url::get_origin(&u))
+			{
 				out.push(origin);
 			}
 		}

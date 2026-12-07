@@ -178,16 +178,13 @@ async fn route(auth: &Arc<AuthContext>, req: HttpRequest) -> Result<RawResponse>
 		return Ok(not_found());
 	}
 	let all = endpoints(&auth);
-	let candidate = all
-		.iter()
-		.filter(|e| !e.server_only)
-		.find_map(|e| {
-			let ok_method = e.methods.iter().any(|m| *m == "*" || m.eq_ignore_ascii_case(&req.method));
-			if !ok_method {
-				return None;
-			}
-			match_path(&e.path, &path).map(|p| (e.clone(), p))
-		});
+	let candidate = all.iter().filter(|e| !e.server_only).find_map(|e| {
+		let ok_method = e.methods.iter().any(|m| *m == "*" || m.eq_ignore_ascii_case(&req.method));
+		if !ok_method {
+			return None;
+		}
+		match_path(&e.path, &path).map(|p| (e.clone(), p))
+	});
 	let Some((endpoint, params)) = candidate else { return Ok(not_found()) };
 	if path.ends_with('/') != endpoint.path.ends_with('/') && !auth.options.advanced.skip_trailing_slashes {
 		return Ok(not_found());

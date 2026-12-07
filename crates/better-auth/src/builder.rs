@@ -3,6 +3,7 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use crate::BetterAuth;
 use crate::db::Adapter;
 use crate::error::{Error, Result};
 use crate::hooks::{self, Auth, CallbackHooks, Emails, HookRequest, IdRequest, PasswordHasher, SecondaryStorage};
@@ -10,7 +11,6 @@ use crate::http_client::{HttpClient, SharedHttp};
 use crate::models::{FieldMap, Fields};
 use crate::options::Options;
 use crate::runtime::{MaybeSend, MaybeSync};
-use crate::BetterAuth;
 
 /// Where better-auth stores its tables. It is given the final options,
 /// since they decide the schema (extra columns, table names).
@@ -148,7 +148,8 @@ impl<A: Auth> Builder<A> {
 				p.set_callback(&["options", "sendVerificationOTP"], send.clone());
 			}
 		}
-		let from_plugins = |model: &str| -> FieldMap { options.plugins.iter().filter_map(|p| p.schema.get(model)).flat_map(|t| t.fields.clone()).collect() };
+		let from_plugins =
+			|model: &str| -> FieldMap { options.plugins.iter().filter_map(|p| p.schema.get(model)).flat_map(|t| t.fields.clone()).collect() };
 		let (plugin_user, plugin_session) = (from_plugins("user"), from_plugins("session"));
 		declare(&mut options.user.table.additional_fields, A::User::fields(), &plugin_user, "user")?;
 		declare(&mut options.session.table.additional_fields, A::Session::fields(), &plugin_session, "session")?;

@@ -257,7 +257,8 @@ impl AccessTokenVerifier {
 				Err(Error::Internal { name, .. }) if name == "JWTExpired" => return Err(invalid_token("token expired")),
 				// Failing to get or read the keys is not the token's fault.
 				Err(e @ Error::Internal { .. })
-					if jwks::jose_code(&e).is_some_and(|code| !matches!(code, "ERR_JWKS_TIMEOUT" | "ERR_JWKS_INVALID" | "ERR_JWKS_MULTIPLE_MATCHING_KEYS")) =>
+					if jwks::jose_code(&e)
+						.is_some_and(|code| !matches!(code, "ERR_JWKS_TIMEOUT" | "ERR_JWKS_INVALID" | "ERR_JWKS_MULTIPLE_MATCHING_KEYS")) =>
 				{
 					return Err(invalid_token("invalid access token"));
 				}

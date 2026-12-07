@@ -86,7 +86,8 @@ fn encode_scope(url: url::Url) -> Result<url::Url> {
 	url.set_query(if query.is_empty() { None } else { Some(&query) });
 	let href = url.to_string();
 	let separator = if href.contains('?') { "&" } else { "?" };
-	url::Url::parse(&format!("{href}{separator}scope={}", utf8_percent_encode(&scope, URI_COMPONENT))).map_err(|e| Error::internal(format!("Invalid URL: {e}")))
+	url::Url::parse(&format!("{href}{separator}scope={}", utf8_percent_encode(&scope, URI_COMPONENT)))
+		.map_err(|e| Error::internal(format!("Invalid URL: {e}")))
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
@@ -109,7 +110,8 @@ impl Provider for Cognito {
 			return Err(Error::config("CLIENT_SECRET_REQUIRED"));
 		}
 		let scopes = self.0.scopes(&["openid", "profile", "email"], &req.scopes);
-		let identity_provider: Vec<(String, String)> = o.str("identityProvider").map(|p| ("identity_provider".to_string(), p.to_string())).into_iter().collect();
+		let identity_provider: Vec<(String, String)> =
+			o.str("identityProvider").map(|p| ("identity_provider".to_string(), p.to_string())).into_iter().collect();
 		let mut u = util::auth_url(&self.0, &endpoints.authorization, &req, scopes);
 		u.code_verifier = Some(&req.code_verifier);
 		u.prompt = o.prompt.as_deref();

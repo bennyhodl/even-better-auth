@@ -98,10 +98,7 @@ fn configured_windows(auth: &AuthContext) -> Vec<i64> {
 }
 
 async fn read_row(auth: &AuthContext, key: &str) -> Result<Option<Record>> {
-	let mut rows = auth
-		.adapter
-		.find_many(FindMany { model: "rateLimit".into(), r#where: vec![Where::eq("key", key)], ..Default::default() })
-		.await?;
+	let mut rows = auth.adapter.find_many(FindMany { model: "rateLimit".into(), r#where: vec![Where::eq("key", key)], ..Default::default() }).await?;
 	Ok((!rows.is_empty()).then(|| rows.remove(0)))
 }
 
@@ -139,12 +136,7 @@ async fn database_consume(auth: &AuthContext, key: &str, rule: Rule) -> Result<D
 			set.insert("count".into(), json!(1));
 			set.insert("lastRequest".into(), json!(now));
 			let reset = db
-				.increment_one(
-					"rateLimit",
-					&[Where::eq("key", key), Where::op("lastRequest", Operator::Lte, json!(last))],
-					Map::new(),
-					set,
-				)
+				.increment_one("rateLimit", &[Where::eq("key", key), Where::op("lastRequest", Operator::Lte, json!(last))], Map::new(), set)
 				.await?;
 			if reset.is_some() {
 				let longest = configured_windows(auth).into_iter().max().unwrap_or(10).max(rule.window);

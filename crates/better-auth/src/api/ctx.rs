@@ -235,20 +235,13 @@ impl Ctx {
 	}
 
 	pub fn pending_set_cookies(&self) -> Vec<String> {
-		self.response_headers
-			.get_all(http::header::SET_COOKIE)
-			.iter()
-			.filter_map(|v| v.to_str().ok().map(String::from))
-			.collect()
+		self.response_headers.get_all(http::header::SET_COOKIE).iter().filter_map(|v| v.to_str().ok().map(String::from)).collect()
 	}
 
 	/// Drops queued `set-cookie` entries for `name` and its chunks.
 	pub fn remove_set_cookie(&mut self, name: &str) {
-		let keep: Vec<String> = self
-			.pending_set_cookies()
-			.into_iter()
-			.filter(|e| !e.starts_with(&format!("{name}=")) && !e.starts_with(&format!("{name}.")))
-			.collect();
+		let keep: Vec<String> =
+			self.pending_set_cookies().into_iter().filter(|e| !e.starts_with(&format!("{name}=")) && !e.starts_with(&format!("{name}."))).collect();
 		self.response_headers.remove(http::header::SET_COOKIE);
 		for e in keep {
 			self.append_set_cookie(&e);
@@ -256,9 +249,7 @@ impl Ctx {
 	}
 
 	pub fn has_pending_set_cookie(&self, name: &str) -> bool {
-		self.pending_set_cookies()
-			.iter()
-			.any(|e| e.starts_with(&format!("{name}=")) || e.starts_with(&format!("{name}.")))
+		self.pending_set_cookies().iter().any(|e| e.starts_with(&format!("{name}=")) || e.starts_with(&format!("{name}.")))
 	}
 
 	/// `expireCookie`: replaces any queued value with an expired one.

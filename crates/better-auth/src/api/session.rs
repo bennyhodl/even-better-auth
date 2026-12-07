@@ -19,12 +19,7 @@ fn unauthorized() -> crate::error::Error {
 impl Ctx {
 	/// `setSessionCookie`: the signed session token cookie, the
 	/// don't-remember marker, and the cookie cache.
-	pub async fn set_session_cookie(
-		&mut self,
-		session: &SessionWithUser,
-		dont_remember: Option<bool>,
-		overrides: CookieAttributes,
-	) -> Result<()> {
+	pub async fn set_session_cookie(&mut self, session: &SessionWithUser, dont_remember: Option<bool>, overrides: CookieAttributes) -> Result<()> {
 		let names = self.auth.cookies.clone();
 		let marker = self.get_signed_cookie(&names.dont_remember.name);
 		let had_marker = matches!(marker, Some(Ok(_)));
@@ -320,10 +315,7 @@ fn normalize_dates(r: &mut Record, keys: &[&str]) {
 }
 
 fn get_session_query() -> Schema {
-	v::optional(v::object(vec![
-		("disableCookieCache", v::optional(Schema::CoerceBoolean)),
-		("disableRefresh", v::optional(Schema::CoerceBoolean)),
-	]))
+	v::optional(v::object(vec![("disableCookieCache", v::optional(Schema::CoerceBoolean)), ("disableRefresh", v::optional(Schema::CoerceBoolean))]))
 }
 
 pub fn get_session_endpoint() -> Endpoint {
@@ -425,10 +417,8 @@ async fn get_session_inner(ctx: &mut Ctx, defer: bool, is_post: bool) -> Result<
 				let tok = str_field(&session, "token").unwrap_or_default().to_string();
 				ctx.set_signed_cookie(&names.session_token.name, &tok, &attrs)?;
 			}
-			let out = SessionWithUser {
-				session: ctx.auth.schema.filter_output("session", &session),
-				user: ctx.auth.schema.filter_output("user", &user),
-			};
+			let out =
+				SessionWithUser { session: ctx.auth.schema.filter_output("session", &session), user: ctx.auth.schema.filter_output("user", &user) };
 			ctx.session = Some(out);
 			return Ok(session_reply(ctx, &session, &user, None));
 		}
@@ -436,9 +426,7 @@ async fn get_session_inner(ctx: &mut Ctx, defer: bool, is_post: bool) -> Result<
 
 	let scope = ctx.scope().clone();
 	let found = ctx.internal().find_session(&scope, &token).await?;
-	let expired = found
-		.as_ref()
-		.is_none_or(|s| s.session.get("expiresAt").and_then(time::to_ms).is_none_or(|e| e < runtime::now_ms()));
+	let expired = found.as_ref().is_none_or(|s| s.session.get("expiresAt").and_then(time::to_ms).is_none_or(|e| e < runtime::now_ms()));
 	if expired {
 		ctx.delete_session_cookie(false)?;
 		if let Some(s) = found
@@ -458,8 +446,7 @@ async fn get_session_inner(ctx: &mut Ctx, defer: bool, is_post: bool) -> Result<
 	let expires_at = found.session.get("expiresAt").and_then(time::to_ms).unwrap_or(0);
 	let due = expires_at - cfg.expires_in * 1000 + cfg.update_age * 1000;
 	let should_update = due <= runtime::now_ms();
-	let disable_refresh = ctx.query.get("disableRefresh").is_some_and(crate::db::schema::truthy)
-		|| ctx.auth.options.session.disable_session_refresh;
+	let disable_refresh = ctx.query.get("disableRefresh").is_some_and(crate::db::schema::truthy) || ctx.auth.options.session.disable_session_refresh;
 	let needs_refresh = should_update && !disable_refresh && !ctx.skip_session_refresh;
 	if defer && !is_post {
 		ctx.set_cookie_cache(&found, dont_remember.is_some()).await?;
@@ -476,8 +463,7 @@ async fn get_session_inner(ctx: &mut Ctx, defer: bool, is_post: bool) -> Result<
 			return Err(ApiError::from_code("UNAUTHORIZED", codes::FAILED_TO_GET_SESSION).into());
 		};
 		let fresh = SessionWithUser { session: updated.clone(), user: found.user.clone() };
-		ctx.set_session_cookie(&fresh, Some(false), CookieAttributes { max_age: Some(cfg.expires_in), ..Default::default() })
-			.await?;
+		ctx.set_session_cookie(&fresh, Some(false), CookieAttributes { max_age: Some(cfg.expires_in), ..Default::default() }).await?;
 		return Ok(session_reply(ctx, &updated, &found.user, None));
 	}
 	ctx.set_cookie_cache(&found, dont_remember.is_some()).await?;
@@ -669,7 +655,6 @@ async fn update_session(ctx: &mut Ctx) -> Result<Reply> {
 		s.extend(update);
 		s
 	});
-	ctx.set_session_cookie(&SessionWithUser { session: new_session.clone(), user: session.user }, None, CookieAttributes::default())
-		.await?;
+	ctx.set_session_cookie(&SessionWithUser { session: new_session.clone(), user: session.user }, None, CookieAttributes::default()).await?;
 	ctx.json(json!({ "session": ctx.auth.schema.filter_output("session", &new_session) }))
 }

@@ -269,11 +269,8 @@ pub fn find_endpoint(auth: &AuthContext, key: &str) -> Option<Endpoint> {
 /// `dispatchAuthEndpoint` upstream. `Err` is a non-API failure, which the
 /// router turns into a 500 and `auth.api` rethrows.
 pub async fn dispatch(auth: Arc<AuthContext>, endpoint: &Endpoint, input: Input) -> Result<Output> {
-	let method = input
-		.method
-		.clone()
-		.or_else(|| input.request.as_ref().map(|r| r.method.clone()))
-		.unwrap_or_else(|| endpoint.default_method().to_string());
+	let method =
+		input.method.clone().or_else(|| input.request.as_ref().map(|r| r.method.clone())).unwrap_or_else(|| endpoint.default_method().to_string());
 	let headers = input.headers.clone().or_else(|| input.request.as_ref().map(|r| r.headers.clone()));
 	let mut ctx = Ctx::new(auth.clone(), endpoint, method, headers, input);
 
@@ -281,10 +278,7 @@ pub async fn dispatch(auth: Arc<AuthContext>, endpoint: &Endpoint, input: Input)
 	for hook in &before {
 		if !hook.matcher.matches(&ctx).await.map_err(|e| {
 			auth.logger.error_with("An error occurred during hook matcher execution:", e);
-			Error::from(ApiError::msg(
-				"INTERNAL_SERVER_ERROR",
-				"An error occurred during hook matcher execution. Check the logs for more details.",
-			))
+			Error::from(ApiError::msg("INTERNAL_SERVER_ERROR", "An error occurred during hook matcher execution. Check the logs for more details."))
 		})? {
 			continue;
 		}

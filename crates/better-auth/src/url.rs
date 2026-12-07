@@ -12,16 +12,8 @@ use crate::host::is_loopback_host;
 use crate::options::DynamicBaseUrl;
 
 /// `encodeURIComponent`'s unreserved set: `A-Z a-z 0-9 - _ . ! ~ * ' ( )`.
-const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
-	.remove(b'-')
-	.remove(b'_')
-	.remove(b'.')
-	.remove(b'!')
-	.remove(b'~')
-	.remove(b'*')
-	.remove(b'\'')
-	.remove(b'(')
-	.remove(b')');
+const URI_COMPONENT: &AsciiSet =
+	&NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.').remove(b'!').remove(b'~').remove(b'*').remove(b'\'').remove(b'(').remove(b')');
 
 pub fn encode_uri_component(s: &str) -> String {
 	utf8_percent_encode(s, URI_COMPONENT).to_string()
@@ -105,10 +97,9 @@ fn validate_proxy_header(header: &str, kind: &str) -> bool {
 	{
 		return false;
 	}
-	let host_re = regex_lite::Regex::new(
-		r"^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*(:[0-9]{1,5})?$",
-	)
-	.unwrap();
+	let host_re =
+		regex_lite::Regex::new(r"^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*(:[0-9]{1,5})?$")
+			.unwrap();
 	let v4 = regex_lite::Regex::new(r"^(\d{1,3}\.){3}\d{1,3}(:[0-9]{1,5})?$").unwrap();
 	let v6 = regex_lite::Regex::new(r"^\[[0-9a-fA-F:]+\](:[0-9]{1,5})?$").unwrap();
 	let localhost = regex_lite::Regex::new(r"(?i)^localhost(:[0-9]{1,5})?$").unwrap();
@@ -140,10 +131,11 @@ pub fn get_base_url(
 		return with_path(u, path).map(Some);
 	}
 	if load_env {
-		let from_env = ["BETTER_AUTH_URL", "NEXT_PUBLIC_BETTER_AUTH_URL", "PUBLIC_BETTER_AUTH_URL", "NUXT_PUBLIC_BETTER_AUTH_URL", "NUXT_PUBLIC_AUTH_URL"]
-			.iter()
-			.find_map(|k| env::var(k).filter(|v| !v.is_empty()))
-			.or_else(|| env::var("BASE_URL").filter(|v| !v.is_empty() && v != "/"));
+		let from_env =
+			["BETTER_AUTH_URL", "NEXT_PUBLIC_BETTER_AUTH_URL", "PUBLIC_BETTER_AUTH_URL", "NUXT_PUBLIC_BETTER_AUTH_URL", "NUXT_PUBLIC_AUTH_URL"]
+				.iter()
+				.find_map(|k| env::var(k).filter(|v| !v.is_empty()))
+				.or_else(|| env::var("BASE_URL").filter(|v| !v.is_empty() && v != "/"));
 		if let Some(u) = from_env {
 			return with_path(&u, path).map(Some);
 		}
@@ -159,8 +151,7 @@ pub fn get_base_url(
 			return Ok(Some(u));
 		}
 		if let Some(u) = req.url {
-			let origin = get_origin(u)
-				.ok_or_else(|| Error::config("Could not get origin from request. Please provide a valid base URL."))?;
+			let origin = get_origin(u).ok_or_else(|| Error::config("Could not get origin from request. Please provide a valid base URL."))?;
 			return with_path(&origin, path).map(Some);
 		}
 	}
@@ -190,9 +181,7 @@ pub fn get_host(url: &str) -> Option<String> {
 }
 
 pub fn get_host_from_source(source: Source<'_>, trusted_proxy_headers: bool) -> Option<String> {
-	if trusted_proxy_headers
-		&& let Some(h) = header(source.headers, "x-forwarded-host").filter(|h| validate_proxy_header(h, "host"))
-	{
+	if trusted_proxy_headers && let Some(h) = header(source.headers, "x-forwarded-host").filter(|h| validate_proxy_header(h, "host")) {
 		return Some(h.to_string());
 	}
 	if let Some(h) = header(source.headers, "host").filter(|h| validate_proxy_header(h, "host")) {
@@ -207,9 +196,7 @@ pub fn get_protocol_from_source(source: Source<'_>, config: Option<&str>, truste
 		Some("https") => return "https",
 		_ => {}
 	}
-	if trusted_proxy_headers
-		&& let Some(p) = header(source.headers, "x-forwarded-proto").filter(|p| validate_proxy_header(p, "proto"))
-	{
+	if trusted_proxy_headers && let Some(p) = header(source.headers, "x-forwarded-proto").filter(|p| validate_proxy_header(p, "proto")) {
 		return if p == "http" { "http" } else { "https" };
 	}
 	if let Some(u) = source.url.and_then(|u| Url::parse(u).ok()) {
@@ -244,19 +231,12 @@ pub fn matches_host_pattern(host: &str, pattern: &str) -> bool {
 	h == p
 }
 
-pub fn resolve_dynamic_base_url(
-	config: &DynamicBaseUrl,
-	source: Source<'_>,
-	base_path: &str,
-	trusted_proxy_headers: bool,
-) -> Result<String> {
+pub fn resolve_dynamic_base_url(config: &DynamicBaseUrl, source: Source<'_>, base_path: &str, trusted_proxy_headers: bool) -> Result<String> {
 	let Some(host) = get_host_from_source(source, trusted_proxy_headers) else {
 		if let Some(f) = &config.fallback {
 			return with_path(f, Some(base_path));
 		}
-		return Err(Error::config(
-			"Could not determine host from request headers. Please provide a fallback URL in your baseURL config.",
-		));
+		return Err(Error::config("Could not determine host from request headers. Please provide a fallback URL in your baseURL config."));
 	};
 	if config.allowed_hosts.iter().any(|p| matches_host_pattern(&host, p)) {
 		let proto = get_protocol_from_source(source, config.protocol.as_deref(), trusted_proxy_headers);
@@ -299,12 +279,8 @@ pub fn append_query_params(input: &str, params: &[(&str, &str)]) -> Result<Strin
 	if input.starts_with("//") || input.starts_with("/\\") {
 		return Err(Error::internal("Expected an absolute or root-relative URL"));
 	}
-	let mut parsed = if relative {
-		Url::parse(URL_REFERENCE_ORIGIN).and_then(|b| b.join(input))
-	} else {
-		Url::parse(input)
-	}
-	.map_err(|e| Error::internal(e.to_string()))?;
+	let mut parsed = if relative { Url::parse(URL_REFERENCE_ORIGIN).and_then(|b| b.join(input)) } else { Url::parse(input) }
+		.map_err(|e| Error::internal(e.to_string()))?;
 	if relative && parsed.origin().ascii_serialization() != URL_REFERENCE_ORIGIN {
 		return Err(Error::internal("Expected an absolute or root-relative URL"));
 	}
@@ -476,9 +452,7 @@ fn is_safe_relative_url(value: &str) -> bool {
 	if lower.contains("%2f") || lower.contains("%5c") {
 		return false;
 	}
-	Url::parse(URL_REFERENCE_ORIGIN)
-		.and_then(|b| b.join(value))
-		.is_ok_and(|u| u.origin().ascii_serialization() == URL_REFERENCE_ORIGIN)
+	Url::parse(URL_REFERENCE_ORIGIN).and_then(|b| b.join(value)).is_ok_and(|u| u.origin().ascii_serialization() == URL_REFERENCE_ORIGIN)
 }
 
 /// `matchesOriginPattern`: whether `url` is covered by a trusted-origin
@@ -504,8 +478,7 @@ pub fn matches_origin_pattern(url: &str, pattern: &str, allow_relative_paths: bo
 		let after = |s: &str| s.find("://").map(|i| s[i + 3..].to_string()).unwrap_or_default();
 		return is_allowed_ipv4_host(&after(pattern), &after(&origin));
 	}
-	let (Some(parsed), Some(pat)) = (parse_custom_scheme_origin(url, false), parse_custom_scheme_origin(pattern, has_wildcard))
-	else {
+	let (Some(parsed), Some(pat)) = (parse_custom_scheme_origin(url, false), parse_custom_scheme_origin(pattern, has_wildcard)) else {
 		return false;
 	};
 	if parsed.scheme != pat.scheme {

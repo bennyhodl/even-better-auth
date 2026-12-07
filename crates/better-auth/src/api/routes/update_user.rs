@@ -25,11 +25,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 		Endpoint {
 			operation_id: Some("changePassword"),
 			body: Some(|| {
-				v::object(vec![
-					("newPassword", v::string()),
-					("currentPassword", v::string()),
-					("revokeOtherSessions", v::optional(v::boolean())),
-				])
+				v::object(vec![("newPassword", v::string()), ("currentPassword", v::string()), ("revokeOtherSessions", v::optional(v::boolean()))])
 			}),
 			middleware: &[sensitive_session_middleware],
 			..Endpoint::new("changePassword", "/change-password", &["POST"], |ctx| boxed(change_password(ctx)))
@@ -102,8 +98,7 @@ async fn update_user(ctx: &mut Ctx) -> Result<Reply> {
 		u.extend(data);
 		u
 	});
-	ctx.set_session_cookie(&SessionWithUser { session: session.session, user: updated }, None, CookieAttributes::default())
-		.await?;
+	ctx.set_session_cookie(&SessionWithUser { session: session.session, user: updated }, None, CookieAttributes::default()).await?;
 	ctx.json(json!({ "status": true }))
 }
 
@@ -148,8 +143,7 @@ async fn change_password(ctx: &mut Ctx) -> Result<Reply> {
 	let mut token = Value::Null;
 	if let Some(s) = new_session {
 		token = s["token"].clone();
-		ctx.set_session_cookie(&SessionWithUser { session: s, user: session.user.clone() }, None, CookieAttributes::default())
-			.await?;
+		ctx.set_session_cookie(&SessionWithUser { session: s, user: session.user.clone() }, None, CookieAttributes::default()).await?;
 	}
 	ctx.json(json!({ "token": token, "user": ctx.auth.schema.filter_output("user", &session.user) }))
 }
@@ -214,8 +208,7 @@ async fn delete_user(ctx: &mut Ctx) -> Result<Reply> {
 	if let Some(pw) = &password {
 		assert_password_not_too_long(ctx, pw)?;
 		let account = ctx.internal().find_credential_account(&scope, &uid).await?;
-		let Some(hash) = account.as_ref().and_then(|a| str_field(a, "password")).filter(|p| !p.is_empty()).map(String::from)
-		else {
+		let Some(hash) = account.as_ref().and_then(|a| str_field(a, "password")).filter(|p| !p.is_empty()).map(String::from) else {
 			return Err(ApiError::from_code("BAD_REQUEST", codes::CREDENTIAL_ACCOUNT_NOT_FOUND).into());
 		};
 		if !ctx.auth.password.verify(&hash, pw).await? {
@@ -308,12 +301,8 @@ async fn change_email(ctx: &mut Ctx) -> Result<Reply> {
 		ctx.internal().update_user(&scope, &uid, update).await?;
 		let mut new_user = user.clone();
 		new_user.insert("email".into(), json!(new_email));
-		ctx.set_session_cookie(
-			&SessionWithUser { session: session.session.clone(), user: new_user.clone() },
-			None,
-			CookieAttributes::default(),
-		)
-		.await?;
+		ctx.set_session_cookie(&SessionWithUser { session: session.session.clone(), user: new_user.clone() }, None, CookieAttributes::default())
+			.await?;
 		if let Some(send) = &send_verification {
 			let token = create_email_verification_token(&ctx.auth.secret, &new_email, None, expires, Some(json!({ "userId": uid })));
 			let url = format!("{}/verify-email?token={token}&callbackURL={callback}", ctx.auth.base_url);
@@ -330,8 +319,7 @@ async fn change_email(ctx: &mut Ctx) -> Result<Reply> {
 			Some(json!({ "requestType": "change-email-confirmation", "userId": uid })),
 		);
 		let url = format!("{}/verify-email?token={token}&callbackURL={callback}", ctx.auth.base_url);
-		run_callback(ctx, send, vec![json!({ "user": user, "newEmail": new_email, "url": url, "token": token }), ctx.request_json()])
-			.await;
+		run_callback(ctx, send, vec![json!({ "user": user, "newEmail": new_email, "url": url, "token": token }), ctx.request_json()]).await;
 		return ctx.json(json!({ "status": true }));
 	}
 	let Some(send) = send_verification else {

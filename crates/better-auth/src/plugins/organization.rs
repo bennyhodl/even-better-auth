@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::Plugin;
+use crate::BetterAuth;
 use crate::api::session::session_middleware;
 use crate::api::{Ctx, Endpoint, Reply};
 use crate::callback::Callback;
@@ -27,7 +28,6 @@ use crate::models::{Extra, FieldMap, js_date};
 use crate::options::{CookieAttributes, PluginOptions, PluginTable};
 use crate::runtime::boxed;
 use crate::validation as v;
-use crate::BetterAuth;
 
 crate::error::error_codes! {
 	/// `ORGANIZATION_ERROR_CODES` upstream (the ones the ported endpoints
@@ -126,7 +126,9 @@ pub fn schema(mapping: &SchemaOptions) -> IndexMap<String, PluginTable> {
 		}},
 	});
 	let mut tables: IndexMap<String, PluginTable> = serde_json::from_value(base).expect("the organization schema parses");
-	for (key, m) in [("organization", &mapping.organization), ("member", &mapping.member), ("invitation", &mapping.invitation), ("session", &mapping.session)] {
+	for (key, m) in
+		[("organization", &mapping.organization), ("member", &mapping.member), ("invitation", &mapping.invitation), ("session", &mapping.session)]
+	{
 		let table = tables.get_mut(key).expect("a declared table");
 		table.model_name = m.model_name.clone();
 		for (field, column) in &m.fields {
@@ -170,7 +172,8 @@ enum ComputedLimit {
 
 pub struct Organization(Arc<Config>);
 
-const HOOKS: [&str; 6] = ["beforeCreateOrganization", "afterCreateOrganization", "beforeAddMember", "afterAddMember", "beforeCreateTeam", "afterCreateTeam"];
+const HOOKS: [&str; 6] =
+	["beforeCreateOrganization", "afterCreateOrganization", "beforeAddMember", "afterAddMember", "beforeCreateTeam", "afterCreateTeam"];
 
 impl Organization {
 	pub fn new(p: &PluginOptions) -> Self {
@@ -186,10 +189,7 @@ impl Organization {
 				other => f(other).map(ComputedLimit::Fn),
 			})
 		};
-		let hooks = HOOKS
-			.iter()
-			.filter_map(|name| Some((name.to_string(), f(raw.get("organizationHooks")?.get(*name)?)?)))
-			.collect();
+		let hooks = HOOKS.iter().filter_map(|name| Some((name.to_string(), f(raw.get("organizationHooks")?.get(*name)?)?))).collect();
 		let computed_limit = |v: &Value| match v {
 			Value::Number(n) => n.as_f64().map(ComputedLimit::Value),
 			other => f(other).map(ComputedLimit::Fn),
@@ -430,7 +430,10 @@ async fn add_member(ctx: &mut Ctx) -> Result<Reply> {
 		return Err(ApiError::from_code("BAD_REQUEST", codes::USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION).into());
 	}
 	if let Some(team_id) = &team_id {
-		let team = scope.adapter().find_one("team", &[Where::eq("id", team_id.as_str()), Where::eq("organizationId", organization_id.as_str())], None).await?;
+		let team = scope
+			.adapter()
+			.find_one("team", &[Where::eq("id", team_id.as_str()), Where::eq("organizationId", organization_id.as_str())], None)
+			.await?;
 		if team.is_none_or(|t| str_field(&t, "organizationId") != Some(organization_id.as_str())) {
 			return Err(ApiError::from_code("BAD_REQUEST", codes::TEAM_NOT_FOUND).into());
 		}
@@ -508,10 +511,7 @@ async fn sync_team_member_count(scope: &Scope, team_id: &str) -> Result<()> {
 	let count = scope.adapter().count("teamMember", &[Where::eq("teamId", team_id)]).await?;
 	let mut set = Record::new();
 	set.insert("memberCount".into(), json!(count));
-	scope
-		.adapter()
-		.increment_one("team", &[Where::eq("id", team_id), Where::op("memberCount", Operator::Lt, json!(count))], Map::new(), set)
-		.await?;
+	scope.adapter().increment_one("team", &[Where::eq("id", team_id), Where::op("memberCount", Operator::Lt, json!(count))], Map::new(), set).await?;
 	Ok(())
 }
 
@@ -595,7 +595,14 @@ async fn add_team_member_with_limit(scope: &Scope, team_id: &str, user_id: &str,
 }
 
 /// Adds a new member to a team, within its size limit.
-async fn add_to_team(scope: &Scope, teams: &Teams, session: Option<&SessionWithUser>, team_id: &str, user_id: &str, organization_id: &str) -> Result<()> {
+async fn add_to_team(
+	scope: &Scope,
+	teams: &Teams,
+	session: Option<&SessionWithUser>,
+	team_id: &str,
+	user_id: &str,
+	organization_id: &str,
+) -> Result<()> {
 	let Some(limit) = &teams.maximum_members_per_team else {
 		find_or_create_team_member(scope, team_id, user_id).await?;
 		return Ok(());
@@ -624,11 +631,16 @@ async fn delete_member(scope: &Scope, member_id: &str, organization_id: &str, us
 			db.delete("member", &[Where::eq("id", member_id.as_str())]).await?;
 			if teams {
 				let all = db
-					.find_many(crate::db::FindMany { model: "team".into(), r#where: vec![Where::eq("organizationId", organization_id.as_str())], ..Default::default() })
+					.find_many(crate::db::FindMany {
+						model: "team".into(),
+						r#where: vec![Where::eq("organizationId", organization_id.as_str())],
+						..Default::default()
+					})
 					.await?;
 				for team in all {
 					let team_id = str_field(&team, "id").unwrap_or_default().to_string();
-					let deleted = db.delete_many("teamMember", &[Where::eq("userId", user_id.as_str()), Where::eq("teamId", team_id.as_str())]).await?;
+					let deleted =
+						db.delete_many("teamMember", &[Where::eq("userId", user_id.as_str()), Where::eq("teamId", team_id.as_str())]).await?;
 					release_team_seats(&scope, &team_id, deleted).await?;
 				}
 			}
@@ -722,10 +734,7 @@ impl Plugin for Organization {
 				require_headers: true,
 				middleware: &[session_middleware],
 				body: Some(|| {
-					v::object(vec![
-						("organizationId", v::optional(v::nullable(v::string()))),
-						("organizationSlug", v::optional(v::string())),
-					])
+					v::object(vec![("organizationId", v::optional(v::nullable(v::string()))), ("organizationSlug", v::optional(v::string()))])
 				}),
 				..Endpoint::new("setActiveOrganization", "/organization/set-active", &["POST"], |ctx| boxed(set_active_organization(ctx)))
 			},

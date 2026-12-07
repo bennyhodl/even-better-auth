@@ -66,11 +66,7 @@ impl Auth for App {
 }
 
 fn table(model: &str, fields: &[&str]) -> TableOptions {
-	TableOptions {
-		model_name: Some(model.into()),
-		fields: fields.iter().map(|f| (f.to_string(), snake(f))).collect(),
-		..Default::default()
-	}
+	TableOptions { model_name: Some(model.into()), fields: fields.iter().map(|f| (f.to_string(), snake(f))).collect(), ..Default::default() }
 }
 
 fn snake(s: &str) -> String {
@@ -97,7 +93,18 @@ async fn server(url: &str) -> BetterAuth<App> {
 	options.session.table = table("sessions", &["userId", "expiresAt", "ipAddress", "userAgent", "createdAt", "updatedAt"]);
 	options.account.table = table(
 		"accounts",
-		&["userId", "accountId", "providerId", "accessToken", "refreshToken", "idToken", "accessTokenExpiresAt", "refreshTokenExpiresAt", "createdAt", "updatedAt"],
+		&[
+			"userId",
+			"accountId",
+			"providerId",
+			"accessToken",
+			"refreshToken",
+			"idToken",
+			"accessTokenExpiresAt",
+			"refreshTokenExpiresAt",
+			"createdAt",
+			"updatedAt",
+		],
 	);
 	options.verification.table = table("verifications", &["expiresAt", "createdAt", "updatedAt"]);
 	let org = organization::Options {

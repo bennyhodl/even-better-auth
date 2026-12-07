@@ -180,9 +180,7 @@ fn raw_encrypt(secret: &str, data: &str) -> Result<String> {
 	let key = sha256(secret.as_bytes());
 	let cipher = chacha20poly1305::XChaCha20Poly1305::new(&key.into());
 	let nonce = random_bytes::<24>();
-	let ct = cipher
-		.encrypt(&nonce.into(), data.as_bytes())
-		.map_err(|_| Error::internal("encryption failed"))?;
+	let ct = cipher.encrypt(&nonce.into(), data.as_bytes()).map_err(|_| Error::internal("encryption failed"))?;
 	let mut out = nonce.to_vec();
 	out.extend(ct);
 	Ok(hex::encode(out))
@@ -197,9 +195,7 @@ fn raw_decrypt(secret: &str, data: &str) -> Result<String> {
 	let key = sha256(secret.as_bytes());
 	let cipher = chacha20poly1305::XChaCha20Poly1305::new(&key.into());
 	let (nonce, ct) = bytes.split_at(24);
-	let pt = cipher
-		.decrypt(chacha20poly1305::XNonce::from_slice(nonce), ct)
-		.map_err(|_| Error::internal("invalid tag"))?;
+	let pt = cipher.decrypt(chacha20poly1305::XNonce::from_slice(nonce), ct).map_err(|_| Error::internal("invalid tag"))?;
 	String::from_utf8(pt).map_err(|e| Error::internal(e.to_string()))
 }
 
@@ -224,9 +220,7 @@ pub fn symmetric_encrypt(key: SymmetricKey<'_>, data: &str) -> Result<String> {
 	match key {
 		SymmetricKey::Secret(s) => raw_encrypt(s, data),
 		SymmetricKey::Config(c) => {
-			let secret = c
-				.current()
-				.ok_or_else(|| Error::internal(format!("Secret version {} not found in keys", c.current_version)))?;
+			let secret = c.current().ok_or_else(|| Error::internal(format!("Secret version {} not found in keys", c.current_version)))?;
 			Ok(format!("{ENVELOPE_PREFIX}{}${}", c.current_version, raw_encrypt(secret, data)?))
 		}
 	}
@@ -237,9 +231,9 @@ pub fn symmetric_decrypt(key: SymmetricKey<'_>, data: &str) -> Result<String> {
 		SymmetricKey::Secret(s) => raw_decrypt(s, data),
 		SymmetricKey::Config(c) => {
 			if let Some((version, ct)) = parse_envelope(data) {
-				let secret = c.key(version).ok_or_else(|| {
-					Error::internal(format!("Secret version {version} not found in keys (key may have been retired)"))
-				})?;
+				let secret = c
+					.key(version)
+					.ok_or_else(|| Error::internal(format!("Secret version {version} not found in keys (key may have been retired)")))?;
 				return raw_decrypt(secret, ct);
 			}
 			match &c.legacy_secret {

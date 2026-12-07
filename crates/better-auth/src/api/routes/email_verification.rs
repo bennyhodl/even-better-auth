@@ -178,8 +178,7 @@ async fn verify_email(ctx: &mut Ctx) -> Result<Reply> {
 					let mut u = s.user.clone();
 					u.insert("email".into(), json!(update_to));
 					u.insert("emailVerified".into(), verified);
-					ctx.set_session_cookie(&SessionWithUser { session: s.session, user: u }, None, CookieAttributes::default())
-						.await?;
+					ctx.set_session_cookie(&SessionWithUser { session: s.session, user: u }, None, CookieAttributes::default()).await?;
 				}
 				let out = updated.map(|u| Value::Object(ctx.auth.schema.filter_output("user", &u))).unwrap_or(Value::Null);
 				return redirect_or(ctx, json!({ "status": true, "user": out }));
@@ -189,8 +188,7 @@ async fn verify_email(ctx: &mut Ctx) -> Result<Reply> {
 				update.insert("email".into(), json!(update_to));
 				update.insert("emailVerified".into(), json!(false));
 				let updated = ctx.internal().update_user(&scope, &bound_id, update).await?;
-				let new_token =
-					create_email_verification_token(&ctx.auth.secret, &update_to, None, None, Some(json!({ "userId": bound_id })));
+				let new_token = create_email_verification_token(&ctx.auth.secret, &update_to, None, None, Some(json!({ "userId": bound_id })));
 				if let Some(send) = &opts.email_verification.send_verification_email {
 					let url = format!("{}/verify-email?token={new_token}&callbackURL={callback_enc}", ctx.auth.base_url);
 					let u = updated.clone().map(Value::Object).unwrap_or(Value::Null);
@@ -200,8 +198,7 @@ async fn verify_email(ctx: &mut Ctx) -> Result<Reply> {
 					let mut u = s.user.clone();
 					u.insert("email".into(), json!(update_to));
 					u.insert("emailVerified".into(), json!(false));
-					ctx.set_session_cookie(&SessionWithUser { session: s.session, user: u }, None, CookieAttributes::default())
-						.await?;
+					ctx.set_session_cookie(&SessionWithUser { session: s.session, user: u }, None, CookieAttributes::default()).await?;
 				}
 				let out = updated.map(|u| Value::Object(ctx.auth.schema.filter_output("user", &u))).unwrap_or(Value::Null);
 				return redirect_or(ctx, json!({ "status": true, "user": out }));
@@ -240,8 +237,7 @@ async fn verify_email(ctx: &mut Ctx) -> Result<Reply> {
 			Some(c) => {
 				let mut u = c.user.clone();
 				u.insert("emailVerified".into(), json!(true));
-				ctx.set_session_cookie(&SessionWithUser { session: c.session, user: u }, None, CookieAttributes::default())
-					.await?;
+				ctx.set_session_cookie(&SessionWithUser { session: c.session, user: u }, None, CookieAttributes::default()).await?;
 			}
 		}
 	}

@@ -19,7 +19,8 @@ impl Provider for Dropbox {
 
 	async fn create_authorization_url(&self, req: AuthorizationRequest) -> Result<url::Url> {
 		let scopes = self.0.scopes(&["account_info.read"], &req.scopes);
-		let access_type: Vec<(String, String)> = self.0.options.str("accessType").map(|t| ("token_access_type".to_string(), t.to_string())).into_iter().collect();
+		let access_type: Vec<(String, String)> =
+			self.0.options.str("accessType").map(|t| ("token_access_type".to_string(), t.to_string())).into_iter().collect();
 		let mut u = util::auth_url(&self.0, "https://www.dropbox.com/oauth2/authorize", &req, scopes);
 		u.code_verifier = Some(&req.code_verifier);
 		u.additional_params = util::merge_params(access_type, &req.additional_params);

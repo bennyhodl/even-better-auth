@@ -73,7 +73,11 @@ async fn issue(claims: Value) -> (String, String, String) {
 	auth.migrate().await.unwrap();
 
 	let request = |method: &str, path: &str, cookie: Option<&str>, body: Value| {
-		let mut req = http::Request::builder().method(method).uri(format!("/api/auth{path}")).header("origin", &origin).header("content-type", "application/json");
+		let mut req = http::Request::builder()
+			.method(method)
+			.uri(format!("/api/auth{path}"))
+			.header("origin", &origin)
+			.header("content-type", "application/json");
 		if let Some(cookie) = cookie {
 			req = req.header("cookie", cookie);
 		}
@@ -85,7 +89,13 @@ async fn issue(claims: Value) -> (String, String, String) {
 		.await
 		.unwrap();
 	assert_eq!(signed_up.status(), 200);
-	let cookie = signed_up.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok()?.split(';').next().map(String::from)).collect::<Vec<_>>().join("; ");
+	let cookie = signed_up
+		.headers()
+		.get_all("set-cookie")
+		.iter()
+		.filter_map(|v| v.to_str().ok()?.split(';').next().map(String::from))
+		.collect::<Vec<_>>()
+		.join("; ");
 	let user: Value = serde_json::from_slice(&signed_up.into_body().collect().await.unwrap().to_bytes()).unwrap();
 	let token = auth.service().call(request("GET", "/token", Some(&cookie), Value::Null)).await.unwrap();
 	let token: Value = serde_json::from_slice(&token.into_body().collect().await.unwrap().to_bytes()).unwrap();
@@ -110,7 +120,12 @@ fn options(origin: &str, required_scopes: &[&str]) -> AccessTokenOptions {
 }
 
 fn request(authorization: &str, proof: Option<&str>) -> ResourceRequest {
-	ResourceRequest { authorization_header: Some(authorization.into()), dpop_proof_jwt: proof.map(String::from), method: "GET".into(), url: RESOURCE.into() }
+	ResourceRequest {
+		authorization_header: Some(authorization.into()),
+		dpop_proof_jwt: proof.map(String::from),
+		method: "GET".into(),
+		url: RESOURCE.into(),
+	}
 }
 
 /// The status and body of the API error a verification ended with.
@@ -133,7 +148,9 @@ async fn a_bearer_token_is_verified_against_the_served_keys_and_its_scopes() {
 	assert_eq!(claims["iss"], json!(origin));
 
 	// A valid token that lacks scopes: 403, naming every missing scope.
-	let missing = verifier.verify_access_token_request(&bearer, &options(&origin, &["files:read", "files:write", "files:delete"]), DpopOptions::default()).await;
+	let missing = verifier
+		.verify_access_token_request(&bearer, &options(&origin, &["files:read", "files:write", "files:delete"]), DpopOptions::default())
+		.await;
 	assert!(is_insufficient_scope_error(missing.as_ref().unwrap_err()));
 	let (status, body) = refusal(missing);
 	assert_eq!(status, 403);
@@ -218,14 +235,18 @@ async fn token_endpoint() -> (String, Arc<Mutex<Vec<(String, String)>>>) {
 				request.extend_from_slice(&buf[..n]);
 				let text = String::from_utf8_lossy(&request).to_string();
 				let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
-				let length = head.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())).unwrap_or(0);
+				let length = head
+					.lines()
+					.find_map(|l| l.to_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()))
+					.unwrap_or(0);
 				if body.len() >= length {
 					break body.to_string();
 				}
 			};
 			*received.lock().unwrap() = url::form_urlencoded::parse(body.as_bytes()).into_owned().collect();
 			let json = r#"{"access_token":"client-token","token_type":"Bearer","expires_in":3600,"scope":"files:read files:write"}"#;
-			let response = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{json}", json.len());
+			let response =
+				format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{json}", json.len());
 			socket.write_all(response.as_bytes()).await.unwrap();
 		}
 	});
@@ -236,10 +257,16 @@ async fn token_endpoint() -> (String, Arc<Mutex<Vec<(String, String)>>>) {
 async fn a_client_gets_its_own_token_with_a_private_key_assertion() {
 	let (endpoint, form) = token_endpoint().await;
 	let key = better_auth::jose::generate("ES384", None).unwrap();
-	let auth = PrivateKeyJwt { private_key_jwk: Some(key.private.clone()), algorithm: Some("ES384".into()), kid: Some("key-1".into()), ..Default::default() }
-		.token_endpoint_auth()
-		.unwrap();
-	let call = TokenCall { client: Client { client_id: json!("service-a"), ..Default::default() }, token_endpoint: &endpoint, auth, ..Default::default() };
+	let auth = PrivateKeyJwt {
+		private_key_jwk: Some(key.private.clone()),
+		algorithm: Some("ES384".into()),
+		kid: Some("key-1".into()),
+		..Default::default()
+	}
+	.token_endpoint_auth()
+	.unwrap();
+	let call =
+		TokenCall { client: Client { client_id: json!("service-a"), ..Default::default() }, token_endpoint: &endpoint, auth, ..Default::default() };
 
 	let tokens = oauth2::client_credentials_token(&ReqwestClient::new(), &call, "files:read files:write").await.unwrap();
 	assert_eq!(tokens.access_token.as_deref(), Some("client-token"));

@@ -13,7 +13,8 @@ pub struct Figma(pub Base);
 
 impl Figma {
 	async fn fetch_user(&self, tokens: &Tokens) -> Result<Option<UserInfo>> {
-		let Some(profile) = self.0.get_json("https://api.figma.com/v1/me", &[("authorization", util::bearer(tokens))]).await?.filter(util::truthy) else {
+		let Some(profile) = self.0.get_json("https://api.figma.com/v1/me", &[("authorization", util::bearer(tokens))]).await?.filter(util::truthy)
+		else {
 			self.0.logger.error("Failed to fetch user from Figma");
 			return Ok(None);
 		};

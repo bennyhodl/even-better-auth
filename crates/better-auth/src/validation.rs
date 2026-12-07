@@ -9,17 +9,26 @@ use serde_json::{Map, Value};
 
 #[derive(Debug, Clone)]
 pub enum Schema {
-	String { min: Option<usize>, max: Option<usize>, format: Option<Format> },
+	String {
+		min: Option<usize>,
+		max: Option<usize>,
+		format: Option<Format>,
+	},
 	Boolean,
 	/// `z.coerce.boolean()`: JS truthiness.
 	CoerceBoolean,
-	Number { int: bool },
+	Number {
+		int: bool,
+	},
 	/// `z.coerce.number()`.
 	CoerceNumber,
 	Any,
 	Array(Box<Schema>),
 	Enum(&'static [&'static str]),
-	Object { fields: Vec<(&'static str, Schema)>, loose: bool },
+	Object {
+		fields: Vec<(&'static str, Schema)>,
+		loose: bool,
+	},
 	/// `z.strictObject`: unknown keys are an error.
 	Strict(Vec<(&'static str, Schema)>),
 	/// `z.literal(value)`.
@@ -125,9 +134,9 @@ pub fn is_email(s: &str) -> bool {
 	let (tld, rest) = labels.split_last().unwrap();
 	tld.len() >= 2
 		&& tld.chars().all(|c| c.is_ascii_alphabetic())
-		&& rest.iter().all(|l| {
-			l.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-		})
+		&& rest
+			.iter()
+			.all(|l| l.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
 }
 
 fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mut Vec<Issue>) -> Option<Value> {

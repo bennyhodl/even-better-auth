@@ -3,8 +3,8 @@
 use serde_json::Value;
 
 use super::Ctx;
-use crate::error::{ApiError, ErrorCode, Result, codes};
 use crate::context::SkipOriginCheck;
+use crate::error::{ApiError, ErrorCode, Result, codes};
 use crate::options::StringsOrFn;
 use crate::runtime::{BoxFuture, boxed};
 use crate::url::{get_base_url, get_origin, matches_origin_pattern, normalize_pathname};
@@ -179,4 +179,3 @@ pub fn form_csrf(ctx: &mut Ctx) -> BoxFuture<'_, Result<()>> {
 		Ok(())
 	})
 }
-

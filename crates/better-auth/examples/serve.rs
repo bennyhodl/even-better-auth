@@ -53,8 +53,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 		email_and_password: EmailAndPasswordOptions { enabled: true, ..Default::default() },
 		..Default::default()
 	};
-	let auth = BetterAuth::builder(options, App).database(pool).emails(ConsoleMailer).build()
-		.await?;
+	let auth = BetterAuth::builder(options, App).database(pool).emails(ConsoleMailer).build().await?;
 	auth.migrate().await?;
 
 	let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;

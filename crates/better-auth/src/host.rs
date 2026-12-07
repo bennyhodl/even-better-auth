@@ -48,8 +48,7 @@ pub struct HostClassification {
 	pub canonical: String,
 }
 
-const CLOUD_METADATA_HOSTS: [&str; 5] =
-	["metadata.google.internal", "metadata.goog", "metadata", "instance-data", "instance-data.ec2.internal"];
+const CLOUD_METADATA_HOSTS: [&str; 5] = ["metadata.google.internal", "metadata.goog", "metadata", "instance-data", "instance-data.ec2.internal"];
 
 fn strip_port(host: &str) -> &str {
 	if host.starts_with('[') {
@@ -175,9 +174,7 @@ fn classify_ipv6(e: &str) -> HostKind {
 	if e.starts_with("2001:0000:") {
 		return HostKind::Reserved;
 	}
-	if e.starts_with("2002:")
-		&& embedded_ipv4(e, 1).is_some_and(|v4| classify_ipv4(&v4) != HostKind::Public)
-	{
+	if e.starts_with("2002:") && embedded_ipv4(e, 1).is_some_and(|v4| classify_ipv4(&v4) != HostKind::Public) {
 		return HostKind::Reserved;
 	}
 	HostKind::Public

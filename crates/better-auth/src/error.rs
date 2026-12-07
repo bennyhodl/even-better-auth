@@ -159,12 +159,7 @@ impl ApiError {
 		self.status.code()
 	}
 	pub fn message(&self) -> String {
-		self.body
-			.as_ref()
-			.and_then(|b| b.get("message"))
-			.and_then(Value::as_str)
-			.unwrap_or_default()
-			.to_string()
+		self.body.as_ref().and_then(|b| b.get("message")).and_then(Value::as_str).unwrap_or_default().to_string()
 	}
 	pub fn code(&self) -> Option<&str> {
 		self.body.as_ref()?.get("code")?.as_str()
@@ -222,7 +217,13 @@ pub use crate::error_codes;
 
 /// Every table [`ApiError::error_code`] knows: the core's, then the
 /// plugins'.
-const TABLES: &[&[ErrorCode]] = &[codes::ALL, crate::plugins::multi_session::codes::ALL, crate::plugins::email_otp::codes::ALL, crate::plugins::organization::codes::ALL, crate::plugins::api_key::codes::ALL];
+const TABLES: &[&[ErrorCode]] = &[
+	codes::ALL,
+	crate::plugins::multi_session::codes::ALL,
+	crate::plugins::email_otp::codes::ALL,
+	crate::plugins::organization::codes::ALL,
+	crate::plugins::api_key::codes::ALL,
+];
 
 error_codes! {
 	/// `BASE_ERROR_CODES` upstream.

@@ -36,7 +36,9 @@ impl Provider for Naver {
 		if let Some(r) = self.0.user_info_override(tokens).await {
 			return r;
 		}
-		let Some(profile) = self.0.get_json("https://openapi.naver.com/v1/nid/me", &[("authorization", util::bearer(tokens))]).await?.filter(util::truthy) else {
+		let Some(profile) =
+			self.0.get_json("https://openapi.naver.com/v1/nid/me", &[("authorization", util::bearer(tokens))]).await?.filter(util::truthy)
+		else {
 			return Ok(None);
 		};
 		if profile.get("resultcode").and_then(Value::as_str) != Some("00") {

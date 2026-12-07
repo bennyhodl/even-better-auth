@@ -98,13 +98,7 @@ pub async fn exchange(base: &Base, call: &TokenCall<'_>, req: &CodeExchange, pkc
 
 /// `refreshAccessToken` with a provider's own token endpoint authentication
 /// and extra body params, or the user's `refreshAccessToken`.
-pub async fn refresh_with(
-	base: &Base,
-	endpoint: &str,
-	refresh_token: &str,
-	auth: TokenEndpointAuth,
-	extra: Vec<(String, String)>,
-) -> Result<Tokens> {
+pub async fn refresh_with(base: &Base, endpoint: &str, refresh_token: &str, auth: TokenEndpointAuth, extra: Vec<(String, String)>) -> Result<Tokens> {
 	let o = &base.options;
 	if let Some(f) = &o.refresh_access_token {
 		return Ok(Tokens::from_json(&f.call(vec![json!(refresh_token)]).await?));

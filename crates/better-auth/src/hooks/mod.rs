@@ -39,8 +39,8 @@ use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
-pub use raw::{CallbackHooks, HookPoint, Model, Op, RawHooks, UserEvent, Write};
 pub(crate) use raw::Typed;
+pub use raw::{CallbackHooks, HookPoint, Model, Op, RawHooks, UserEvent, Write};
 
 use crate::callback::Callback;
 use crate::context::AuthContext;
@@ -418,7 +418,6 @@ pub struct VerificationPatch {
 	pub extra: Extra,
 }
 
-
 /// Your application, as better-auth sees it: the extra columns of its
 /// models, and what it does when things happen. Every method defaults to
 /// changing nothing.
@@ -433,7 +432,11 @@ pub trait Auth: MaybeSend + MaybeSync + 'static {
 	/// Extra columns on the session table (`()` for none).
 	type Session: Fields;
 
-	fn before_user_create(&self, user: NewUser<Self::User>, ctx: Option<&HookContext>) -> impl Future<Output = Result<Before<NewUser<Self::User>>>> + MaybeSend {
+	fn before_user_create(
+		&self,
+		user: NewUser<Self::User>,
+		ctx: Option<&HookContext>,
+	) -> impl Future<Output = Result<Before<NewUser<Self::User>>>> + MaybeSend {
 		async { Ok(Before::Continue) }
 	}
 	fn after_user_create(&self, user: User<Self::User>, ctx: Option<&HookContext>) -> impl Future<Output = Result<()>> + MaybeSend {
@@ -452,13 +455,21 @@ pub trait Auth: MaybeSend + MaybeSync + 'static {
 		async { Ok(()) }
 	}
 
-	fn before_session_create(&self, session: NewSession<Self::Session>, ctx: Option<&HookContext>) -> impl Future<Output = Result<Before<NewSession<Self::Session>>>> + MaybeSend {
+	fn before_session_create(
+		&self,
+		session: NewSession<Self::Session>,
+		ctx: Option<&HookContext>,
+	) -> impl Future<Output = Result<Before<NewSession<Self::Session>>>> + MaybeSend {
 		async { Ok(Before::Continue) }
 	}
 	fn after_session_create(&self, session: Session<Self::Session>, ctx: Option<&HookContext>) -> impl Future<Output = Result<()>> + MaybeSend {
 		async { Ok(()) }
 	}
-	fn before_session_update(&self, update: SessionPatch, ctx: Option<&HookContext>) -> impl Future<Output = Result<Before<SessionPatch>>> + MaybeSend {
+	fn before_session_update(
+		&self,
+		update: SessionPatch,
+		ctx: Option<&HookContext>,
+	) -> impl Future<Output = Result<Before<SessionPatch>>> + MaybeSend {
 		async { Ok(Before::Continue) }
 	}
 	fn after_session_update(&self, session: Session<Self::Session>, ctx: Option<&HookContext>) -> impl Future<Output = Result<()>> + MaybeSend {
@@ -477,7 +488,11 @@ pub trait Auth: MaybeSend + MaybeSync + 'static {
 	fn after_account_create(&self, account: Account, ctx: Option<&HookContext>) -> impl Future<Output = Result<()>> + MaybeSend {
 		async { Ok(()) }
 	}
-	fn before_account_update(&self, update: AccountPatch, ctx: Option<&HookContext>) -> impl Future<Output = Result<Before<AccountPatch>>> + MaybeSend {
+	fn before_account_update(
+		&self,
+		update: AccountPatch,
+		ctx: Option<&HookContext>,
+	) -> impl Future<Output = Result<Before<AccountPatch>>> + MaybeSend {
 		async { Ok(Before::Continue) }
 	}
 	fn after_account_update(&self, account: Account, ctx: Option<&HookContext>) -> impl Future<Output = Result<()>> + MaybeSend {
@@ -490,13 +505,21 @@ pub trait Auth: MaybeSend + MaybeSync + 'static {
 		async { Ok(()) }
 	}
 
-	fn before_verification_create(&self, verification: NewVerification, ctx: Option<&HookContext>) -> impl Future<Output = Result<Before<NewVerification>>> + MaybeSend {
+	fn before_verification_create(
+		&self,
+		verification: NewVerification,
+		ctx: Option<&HookContext>,
+	) -> impl Future<Output = Result<Before<NewVerification>>> + MaybeSend {
 		async { Ok(Before::Continue) }
 	}
 	fn after_verification_create(&self, verification: Verification, ctx: Option<&HookContext>) -> impl Future<Output = Result<()>> + MaybeSend {
 		async { Ok(()) }
 	}
-	fn before_verification_update(&self, update: VerificationPatch, ctx: Option<&HookContext>) -> impl Future<Output = Result<Before<VerificationPatch>>> + MaybeSend {
+	fn before_verification_update(
+		&self,
+		update: VerificationPatch,
+		ctx: Option<&HookContext>,
+	) -> impl Future<Output = Result<Before<VerificationPatch>>> + MaybeSend {
 		async { Ok(Before::Continue) }
 	}
 	fn after_verification_update(&self, verification: Verification, ctx: Option<&HookContext>) -> impl Future<Output = Result<()>> + MaybeSend {
@@ -537,7 +560,12 @@ pub trait Auth: MaybeSend + MaybeSync + 'static {
 	}
 	/// Whether a user may be created, linked or signed in with this
 	/// information (`user.validateUserInfo`).
-	fn validate_user_info(&self, user: UserInfo, source: UserInfoSource, ctx: Option<&HookContext>) -> impl Future<Output = Result<Validation>> + MaybeSend {
+	fn validate_user_info(
+		&self,
+		user: UserInfo,
+		source: UserInfoSource,
+		ctx: Option<&HookContext>,
+	) -> impl Future<Output = Result<Validation>> + MaybeSend {
 		async { Ok(Validation::Valid) }
 	}
 }
@@ -598,7 +626,10 @@ pub struct ProviderRef {
 pub enum Validation {
 	Valid,
 	/// Refused with a 403 carrying `error` as its code.
-	Invalid { error: String, description: Option<String> },
+	Invalid {
+		error: String,
+		description: Option<String>,
+	},
 }
 
 impl Serialize for Validation {
@@ -805,7 +836,6 @@ where
 		async move { Ok(id) }
 	})));
 }
-
 
 #[cfg(test)]
 mod tests {

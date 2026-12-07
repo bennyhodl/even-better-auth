@@ -122,10 +122,7 @@ fn rsa_pair(mut key: rsa::RsaPrivateKey) -> Result<KeyPair> {
 
 fn ec_pair(crv: &str, x: Option<&impl AsRef<[u8]>>, y: Option<&impl AsRef<[u8]>>, d: &[u8]) -> KeyPair {
 	let (x, y) = (x.map(|v| b64(v.as_ref())).unwrap_or(Value::Null), y.map(|v| b64(v.as_ref())).unwrap_or(Value::Null));
-	KeyPair {
-		public: json!({ "kty": "EC", "x": x, "y": y, "crv": crv }),
-		private: json!({ "kty": "EC", "x": x, "y": y, "crv": crv, "d": b64(d) }),
-	}
+	KeyPair { public: json!({ "kty": "EC", "x": x, "y": y, "crv": crv }), private: json!({ "kty": "EC", "x": x, "y": y, "crv": crv, "d": b64(d) }) }
 }
 
 /// `importPKCS8(pem, alg)` as a private JWK, the form [`sign`] takes: an

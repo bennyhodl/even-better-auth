@@ -69,13 +69,18 @@ async fn server(hook: Callback, validator: Option<Callback>) -> (BetterAuth<App>
 	public["kid"] = json!("kakao-key");
 	public["alg"] = json!("RS256");
 	let requests = Arc::new(AtomicUsize::new(0));
-	let mut options = Options { base_url: Some(BaseUrl::Static(BASE.into())), secret: Some("a-test-secret-that-is-long-enough-for-better-auth".into()), ..Default::default() };
+	let mut options = Options {
+		base_url: Some(BaseUrl::Static(BASE.into())),
+		secret: Some("a-test-secret-that-is-long-enough-for-better-auth".into()),
+		..Default::default()
+	};
 	let mut provider_email = field(json!({ "type": "string", "required": false }));
 	provider_email.validator.input = validator;
 	let extra = &mut options.account.table.additional_fields;
 	extra.insert("providerEmail".into(), provider_email);
 	extra.insert("plan".into(), field(json!({ "type": "string", "required": false, "input": false })));
-	let kakao = ProviderOptions { client_id: json!(APP_KEY), client_secret: Some("secret".into()), get_account_fields: Some(hook), ..Default::default() };
+	let kakao =
+		ProviderOptions { client_id: json!(APP_KEY), client_secret: Some("secret".into()), get_account_fields: Some(hook), ..Default::default() };
 	let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
 	let auth = BetterAuth::builder(options, App)
 		.database(pool.clone())
@@ -107,7 +112,10 @@ async fn sign_in(auth: &BetterAuth<App>, token: &str) -> (u16, Value) {
 type Row = (String, Option<String>, Option<String>, Option<String>, Option<String>);
 
 async fn account(pool: &sqlx::SqlitePool) -> Row {
-	sqlx::query_as("SELECT accountId, providerEmail, plan, accessToken, idToken FROM account WHERE providerId = 'kakao'").fetch_one(pool).await.unwrap()
+	sqlx::query_as("SELECT accountId, providerEmail, plan, accessToken, idToken FROM account WHERE providerId = 'kakao'")
+		.fetch_one(pool)
+		.await
+		.unwrap()
 }
 
 #[tokio::test]

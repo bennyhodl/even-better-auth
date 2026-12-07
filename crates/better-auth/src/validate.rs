@@ -3,9 +3,9 @@
 
 use serde_json::Value;
 
-use crate::hooks::RawHooks;
 use crate::db::{Record, Scope};
 use crate::error::{ApiError, Result};
+use crate::hooks::RawHooks;
 
 fn missing(message: &str) -> crate::error::Error {
 	ApiError::coded("FORBIDDEN", "validation_source_missing", message).into()
@@ -35,11 +35,7 @@ pub async fn assert_valid_user_info(hooks: &dyn RawHooks, scope: &Scope, user: &
 		.await
 		.map_err(|_| ApiError::coded("FORBIDDEN", "validation_failed", "User validation failed"))?;
 	if let Some(error) = result.get("error").and_then(Value::as_str).filter(|e| !e.is_empty()) {
-		let description = result
-			.get("errorDescription")
-			.and_then(Value::as_str)
-			.filter(|d| !d.is_empty())
-			.unwrap_or(error);
+		let description = result.get("errorDescription").and_then(Value::as_str).filter(|d| !d.is_empty()).unwrap_or(error);
 		return Err(ApiError::coded("FORBIDDEN", error, description).into());
 	}
 	Ok(())

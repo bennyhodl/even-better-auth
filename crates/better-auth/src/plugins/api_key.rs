@@ -408,9 +408,7 @@ impl ApiKeyPlugin {
 				}
 			}
 		}
-		if problem.is_none()
-			&& parsed.iter().any(|(_, c)| c.storage == Some(Storage::SecondaryStorage))
-		{
+		if problem.is_none() && parsed.iter().any(|(_, c)| c.storage == Some(Storage::SecondaryStorage)) {
 			problem = Some("The api-key plugin's `storage: \"secondary-storage\"` (and `customStorage`) is not supported by the native port; use `storage: \"database\"`.".into());
 		}
 		let configs = parsed.iter().map(|(raw, c)| Arc::new(Resolved::new(p, raw, c))).collect();
@@ -635,7 +633,8 @@ async fn check_org_permission(ctx: &Ctx, user_id: &str, organization_id: &str, a
 		return Err(error("INTERNAL_SERVER_ERROR", codes::ORGANIZATION_PLUGIN_REQUIRED));
 	};
 	let org_options = org.rest.get("options").cloned().unwrap_or(Value::Null);
-	let member = ctx.scope().adapter().find_one("member", &[Where::eq("userId", user_id), Where::eq("organizationId", organization_id)], None).await?;
+	let member =
+		ctx.scope().adapter().find_one("member", &[Where::eq("userId", user_id), Where::eq("organizationId", organization_id)], None).await?;
 	let Some(member) = member else { return Err(error("FORBIDDEN", codes::USER_NOT_MEMBER_OF_ORGANIZATION)) };
 	let creator = org_options.get("creatorRole").and_then(Value::as_str).filter(|r| !r.is_empty()).unwrap_or("owner");
 	let roles = super::organization::parse_roles(&json!(str_field(&member, "role").unwrap_or_default()));
@@ -1190,7 +1189,13 @@ async fn update_api_key(ctx: &mut Ctx) -> Result<Reply> {
 	}
 	let has = |k: &str| body.get(k).is_some();
 	if auth_required
-		&& (has("refillAmount") || has("refillInterval") || has("rateLimitMax") || has("rateLimitTimeWindow") || has("rateLimitEnabled") || has("remaining") || has("permissions"))
+		&& (has("refillAmount")
+			|| has("refillInterval")
+			|| has("rateLimitMax")
+			|| has("rateLimitTimeWindow")
+			|| has("rateLimitEnabled")
+			|| has("remaining")
+			|| has("permissions"))
 	{
 		return Err(error("BAD_REQUEST", codes::SERVER_ONLY_PROPERTY));
 	}

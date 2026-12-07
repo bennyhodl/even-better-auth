@@ -104,11 +104,7 @@ impl Default for Logger {
 
 impl Logger {
 	pub fn new(options: &LoggerOptions) -> Self {
-		Logger {
-			enabled: !options.disabled,
-			level: options.level.as_deref().and_then(Level::parse).unwrap_or(Level::Warn),
-			log: options.log.clone(),
-		}
+		Logger { enabled: !options.disabled, level: options.level.as_deref().and_then(Level::parse).unwrap_or(Level::Warn), log: options.log.clone() }
 	}
 
 	pub fn level(&self) -> Level {

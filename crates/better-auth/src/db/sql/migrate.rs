@@ -33,12 +33,8 @@ impl SqlAdapter {
 
 	/// The statements [`migrate`](Self::migrate) would run.
 	pub async fn migration_sql(&self) -> Result<Vec<String>> {
-		let existing: HashMap<String, Vec<String>> = self
-			.introspect()
-			.await?
-			.into_iter()
-			.map(|t| (t.name, t.columns.into_iter().map(|c| c.name).collect()))
-			.collect();
+		let existing: HashMap<String, Vec<String>> =
+			self.introspect().await?.into_iter().map(|t| (t.name, t.columns.into_iter().map(|c| c.name).collect())).collect();
 		let table_indexes = self.table_indexes()?;
 		let mut tables: Vec<&Table> = self.schema.tables.values().collect();
 		tables.retain(|t| !t.disable_migrations);
@@ -53,7 +49,11 @@ impl SqlAdapter {
 					let mut cols = vec![format!("{} {}", self.q("id"), self.id_column())];
 					for (field, attr) in &table.fields {
 						let col = table.column(field);
-						cols.push(format!("{} {}", self.q(&col), self.column_def(table, field, attr, false, table_indexes.get(name).map(Vec::as_slice).unwrap_or_default())));
+						cols.push(format!(
+							"{} {}",
+							self.q(&col),
+							self.column_def(table, field, attr, false, table_indexes.get(name).map(Vec::as_slice).unwrap_or_default())
+						));
 						if attr.index && !attr.unique {
 							indexes.push(self.index(name, &col, false));
 						}

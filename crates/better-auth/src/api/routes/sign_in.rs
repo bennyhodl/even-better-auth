@@ -46,10 +46,7 @@ async fn sign_in_email(ctx: &mut Ctx) -> Result<Reply> {
 	let record = ctx.internal().find_user_by_email(&scope, &email.to_lowercase(), true).await?;
 	let credential = record.as_ref().and_then(|r| {
 		let uid = str_field(&r.user, "id");
-		r.accounts
-			.iter()
-			.find(|a| str_field(a, "providerId") == Some("credential") && str_field(a, "accountId") == uid)
-			.cloned()
+		r.accounts.iter().find(|a| str_field(a, "providerId") == Some("credential") && str_field(a, "accountId") == uid).cloned()
 	});
 	let (Some(record), Some(credential)) = (record, credential) else {
 		ctx.auth.password.hash(&password).await?;
@@ -94,8 +91,7 @@ async fn sign_in_email(ctx: &mut Ctx) -> Result<Reply> {
 		return Err(ApiError::from_code("UNAUTHORIZED", codes::FAILED_TO_CREATE_SESSION).into());
 	};
 	let token = session["token"].clone();
-	ctx.set_session_cookie(&SessionWithUser { session, user: user.clone() }, Some(dont_remember), CookieAttributes::default())
-		.await?;
+	ctx.set_session_cookie(&SessionWithUser { session, user: user.clone() }, Some(dont_remember), CookieAttributes::default()).await?;
 	let callback = ctx.body_str("callbackURL").filter(|s| !s.is_empty()).map(String::from);
 	if let Some(cb) = &callback {
 		ctx.set_header("Location", cb);

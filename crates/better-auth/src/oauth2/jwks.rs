@@ -391,7 +391,11 @@ pub fn verify_with_jwks(token: &str, jwks: &Value, opts: &VerifyOptions) -> std:
 			}
 		}
 	}
-	let alg = header.get("alg").and_then(Value::as_str).filter(|a| !a.is_empty()).ok_or_else(|| invalid("JWS \"alg\" (Algorithm) Header Parameter missing or invalid"))?;
+	let alg = header
+		.get("alg")
+		.and_then(Value::as_str)
+		.filter(|a| !a.is_empty())
+		.ok_or_else(|| invalid("JWS \"alg\" (Algorithm) Header Parameter missing or invalid"))?;
 	if !opts.algorithms.is_empty() && !opts.algorithms.iter().any(|a| a == alg) {
 		return Err(VerifyError::AlgNotAllowed);
 	}
@@ -561,7 +565,11 @@ impl JwksClient {
 		let (client, source) = (self.clone(), source.clone());
 		boxed(async move {
 			let fetched = match &source {
-				JwksSource::Url(url) => match client.http.fetch(FetchRequest { plain_fetch: client.plain_fetch, ..FetchRequest::get(url).header("accept", "application/json") }).await {
+				JwksSource::Url(url) => match client
+					.http
+					.fetch(FetchRequest { plain_fetch: client.plain_fetch, ..FetchRequest::get(url).header("accept", "application/json") })
+					.await
+				{
 					Ok(FetchResult::Data(data)) => Ok(data),
 					Ok(error) => {
 						let e = error.error_json().unwrap_or_default();

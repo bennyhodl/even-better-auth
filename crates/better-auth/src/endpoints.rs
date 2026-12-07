@@ -331,7 +331,15 @@ pub struct SignUpEmail<X = ()> {
 
 impl SignUpEmail {
 	pub fn new(name: impl Into<String>, email: impl Into<String>, password: impl Into<String>) -> Self {
-		SignUpEmail { name: name.into(), email: email.into(), password: password.into(), image: None, callback_url: None, remember_me: None, extra: () }
+		SignUpEmail {
+			name: name.into(),
+			email: email.into(),
+			password: password.into(),
+			image: None,
+			callback_url: None,
+			remember_me: None,
+			extra: (),
+		}
 	}
 }
 
