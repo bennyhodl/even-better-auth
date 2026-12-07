@@ -1,6 +1,6 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
-# even-better-auth
+<p align="center">
+  <img src="assets/banner.png" alt="even-better-auth: the better-auth server, oxidized.">
+</p>
 
 A Rust port of the [better-auth](https://better-auth.com) server.
 
