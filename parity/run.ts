@@ -4,6 +4,9 @@
 //   node parity/run.ts --upstream also re-run upstream's own server first
 //   node parity/run.ts <filter>   only run test files matching <filter>
 //                                 (report only; never rewrites the scoreboard)
+//   node parity/run.ts --baseline=<results.json>
+//                                 for CI: compare against that scoreboard, and
+//                                 exit 1 only on a regression from it
 //
 // Files (all committed):
 //   upstream.json  every upstream test id and its status when run against
@@ -19,6 +22,9 @@
 // that calls into WASM). A passing test that never touched Rust tests
 // upstream's JS, so it fails the gate until it is redirected to Rust or
 // excluded with a reason. Exit code 1 otherwise.
+//
+// Until the gate is at 100%, CI passes --baseline with the base branch's
+// results.json: a test that passed there and does not pass now fails the run.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -51,6 +57,7 @@ const vitestEnv = {
 
 const args = process.argv.slice(2);
 const runUpstream = args.includes("--upstream");
+const baseline = args.find((a) => a.startsWith("--baseline="))?.slice("--baseline=".length);
 const filters = args.filter((a) => !a.startsWith("--"));
 const partial = filters.length > 0;
 
@@ -183,7 +190,9 @@ const baseId = (id: string) => id.replace(/ \(#\d+\)$/, "");
 for (const [id, status] of Object.entries(ours.tests)) {
 	if (status === "passed" && !touched.has(baseId(id))) ours.tests[id] = "untouched";
 }
-const prevResults = readJson<Tests>("results.json", {});
+const prevResults = baseline
+	? (JSON.parse(readFileSync(baseline, "utf8")) as Tests)
+	: readJson<Tests>("results.json", {});
 
 // 3. Report.
 const inRun = (id: string) =>
@@ -236,10 +245,8 @@ section("Files with passing tests that never reached Rust (redirect or exclude)"
 	const n = gated.filter((id) => fileOf(id) === f && ours.tests[id] === "untouched").length;
 	return `${n} tests`;
 });
-section(
-	"Regressions (passed last run, fail now)",
-	failing.filter((id) => prevResults[id] === "passed"),
-);
+const regressions = failing.filter((id) => prevResults[id] === "passed");
+section("Regressions (passed last run, fail now)", regressions);
 section(
 	"Newly passing",
 	gated.filter((id) => ours.tests[id] === "passed" && prevResults[id] !== "passed"),
@@ -259,4 +266,4 @@ if (!partial) {
 	writeJson("upstream.json", upstream);
 	writeJson("results.json", ours.tests);
 }
-process.exit(failing.length === 0 ? 0 : 1);
+process.exit((baseline ? regressions : failing).length === 0 ? 0 : 1);
