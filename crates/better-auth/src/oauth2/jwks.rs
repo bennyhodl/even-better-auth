@@ -56,6 +56,16 @@ pub fn verify_with_jwk(alg: &str, jwk: &Value, input: &[u8], signature: &[u8]) -
 			let Ok(sig) = p384::ecdsa::Signature::from_slice(signature) else { return false };
 			key.verify(input, &sig).is_ok()
 		}
+		"ES512" => {
+			use p521::ecdsa::signature::Verifier;
+			let (Some(x), Some(y)) = (s("x").and_then(b64), s("y").and_then(b64)) else { return false };
+			let mut point = vec![4u8];
+			point.extend(x);
+			point.extend(y);
+			let Ok(key) = p521::ecdsa::VerifyingKey::from_sec1_bytes(&point) else { return false };
+			let Ok(sig) = p521::ecdsa::Signature::from_slice(signature) else { return false };
+			key.verify(input, &sig).is_ok()
+		}
 		"EdDSA" | "Ed25519" => {
 			use ed25519_dalek::Verifier;
 			let Some(x) = s("x").and_then(b64) else { return false };

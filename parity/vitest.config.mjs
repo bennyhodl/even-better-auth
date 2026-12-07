@@ -36,6 +36,7 @@ const redirects = new Map(
 		"packages/core/src/oauth2/refresh-access-token.ts": "mod/core-oauth2-refresh-access-token.ts",
 		"packages/core/src/oauth2/basic-credentials.ts": "mod/core-oauth2-basic-credentials.ts",
 		"packages/core/src/oauth2/utils.ts": "mod/core-oauth2-utils.ts",
+		"packages/core/src/oauth2/dpop.ts": "mod/core-oauth2-dpop.ts",
 		"packages/core/src/db/database-index.ts": "mod/core-db-database-index.ts",
 		"packages/core/src/db/schema-diff.ts": "mod/core-db-schema-diff.ts",
 		"packages/core/src/env/logger.ts": "mod/core-env-logger.ts",
@@ -196,7 +197,7 @@ export default {
 				test: {
 					name: "plugins",
 					root: path.join(upstream, "packages/better-auth"),
-					include: ["src/plugins/{multi-session,email-otp,organization}/**/*.test.ts"],
+					include: ["src/plugins/{multi-session,email-otp,organization,jwt}/**/*.test.ts"],
 				},
 			},
 			{

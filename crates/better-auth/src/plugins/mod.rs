@@ -8,6 +8,7 @@ pub mod api_key;
 mod bearer;
 pub mod email_otp;
 pub mod external;
+pub mod jwt;
 pub mod multi_session;
 pub mod organization;
 pub mod user_hooks;
@@ -62,8 +63,14 @@ pub enum OnRequest {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 pub trait Plugin: std::any::Any + MaybeSend + MaybeSync {
 	fn id(&self) -> &str;
+	/// `init`: runs once, after every plugin is built, in plugin order. It
+	/// may check the configuration, change the context (the JWT plugin's
+	/// cookie-cache signer), or extend another plugin.
+	async fn init(&self, _ctx: &mut AuthContext) -> Result<()> {
+		Ok(())
+	}
 	/// Runs before routing; may answer or rewrite the request.
-	async fn on_request(&self, _req: &crate::api::router::HttpRequest) -> Result<Option<OnRequest>> {
+	async fn on_request(&self, _auth: &AuthContext, _req: &crate::api::router::HttpRequest) -> Result<Option<OnRequest>> {
 		Ok(None)
 	}
 	/// Runs on the final response; may replace it.
@@ -93,6 +100,17 @@ pub trait Plugin: std::any::Any + MaybeSend + MaybeSync {
 	}
 }
 
+/// A plugin built outside this crate, carried in
+/// [`PluginOptions::native`](crate::options::PluginOptions::native).
+#[derive(Clone)]
+pub struct NativePlugin(pub Arc<dyn Plugin>);
+
+impl std::fmt::Debug for NativePlugin {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_tuple("NativePlugin").field(&self.0.id()).finish()
+	}
+}
+
 /// A rate-limit rule: at most `max` requests per `window` seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RateLimitRule {
@@ -100,23 +118,30 @@ pub struct RateLimitRule {
 	pub max: i64,
 }
 
-/// The plugins `options.plugins` enables: built-in ones by `id`, the rest
-/// from their exported endpoints and hooks.
+/// The plugins `options.plugins` enables: the ones built outside this crate
+/// as they are, built-in ones by `id`, the rest from their exported
+/// endpoints and hooks.
 ///
 /// A plugin given as JavaScript that is also built in runs natively; the
 /// endpoints of its JavaScript side the port doesn't have stay reachable
-/// through that side.
+/// through that side. A plugin crate is a complete port: nothing of its
+/// JavaScript side runs, so an endpoint it lacks is missing, not borrowed.
 pub fn build(options: &crate::options::Options) -> Vec<Arc<dyn Plugin>> {
 	let mut out: Vec<Arc<dyn Plugin>> = vec![];
 	for p in &options.plugins {
-		let native: Arc<dyn Plugin> = match p.id.as_str() {
-			"bearer" => Arc::new(bearer::Bearer::new(p)),
-			"multi-session" => Arc::new(multi_session::MultiSession::new(p)),
-			"email-otp" => Arc::new(email_otp::EmailOtp::new(p)),
-			"organization" => Arc::new(organization::Organization::new(p)),
+		let native: Arc<dyn Plugin> = match (&p.native, p.id.as_str()) {
+			(Some(n), _) => {
+				out.push(n.0.clone());
+				continue;
+			}
+			(None, "bearer") => Arc::new(bearer::Bearer::new(p)),
+			(None, "multi-session") => Arc::new(multi_session::MultiSession::new(p)),
+			(None, "jwt") => Arc::new(jwt::Jwt::new(p)),
+			(None, "email-otp") => Arc::new(email_otp::EmailOtp::new(p)),
+			(None, "organization") => Arc::new(organization::Organization::new(p)),
 			// Only when the host handed over the configuration: a plugin whose
 			// options the port cannot see keeps running on the host.
-			"api-key" if p.rest.contains_key("options") => Arc::new(api_key::ApiKeyPlugin::new(p)),
+			(None, "api-key") if p.rest.contains_key("options") => Arc::new(api_key::ApiKeyPlugin::new(p)),
 			_ => {
 				out.extend(external::ExternalPlugin::from_options(p).map(|x| Arc::new(x) as Arc<dyn Plugin>));
 				continue;

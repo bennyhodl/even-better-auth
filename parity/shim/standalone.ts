@@ -153,6 +153,16 @@ export async function rustOAuth2(name: string, input: any): Promise<any> {
 	}
 }
 
+/** A DPoP helper's Rust implementation: `{ ok }` or `{ error: { code, message } }`. */
+export async function rustDpop(name: string, input: any): Promise<{ ok?: any; error?: { code: string; message: string } }> {
+	touch();
+	try {
+		return JSON.parse(await standalone.dpop(name, JSON.stringify(encode(input))));
+	} catch (e) {
+		rethrow(e);
+	}
+}
+
 /** A `{ body, headers }` token request from Rust, with a live body. */
 export const tokenRequest = (r: { body: [string, string][]; headers: Record<string, string> }) => ({
 	body: new URLSearchParams(r.body),

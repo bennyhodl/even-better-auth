@@ -2,6 +2,7 @@
 //! authorization URLs, code exchange, refresh, token endpoint
 //! authentication and ID token verification.
 
+pub mod dpop;
 pub mod jwks;
 
 use base64::Engine;

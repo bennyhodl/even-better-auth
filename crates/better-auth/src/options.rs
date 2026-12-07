@@ -130,6 +130,10 @@ pub struct PluginOptions {
 	pub callbacks: std::collections::HashMap<u64, Callback>,
 	/// `schema`: fields the plugin adds to tables, and its own tables.
 	pub schema: IndexMap<String, PluginTable>,
+	/// A plugin built outside this crate (`better-auth-oauth-provider`, ...).
+	/// [`plugins::build`](crate::plugins::build) runs it in place of looking
+	/// the `id` up among the built-in ones.
+	pub native: Option<crate::plugins::NativePlugin>,
 }
 
 /// A table in a plugin's `schema`.
@@ -187,7 +191,7 @@ impl<'de> Deserialize<'de> for PluginOptions {
 			Some(s) => serde_json::from_value(s.clone()).map_err(serde::de::Error::custom)?,
 			None => IndexMap::new(),
 		};
-		Ok(PluginOptions { id, rest, callbacks, schema })
+		Ok(PluginOptions { id, rest, callbacks, schema, native: None })
 	}
 }
 

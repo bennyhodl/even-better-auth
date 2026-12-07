@@ -132,11 +132,8 @@ impl Ctx {
 		let value = match strategy.as_str() {
 			"jwe" => crate::jwt::encrypt(&data, self.auth.symmetric_key(), "better-auth-session", max_age.unwrap_or(300))
 				.ok_or_else(|| crate::error::Error::internal("failed to encrypt cookie cache"))?,
-			"jwt" => match &self.auth.session_config.cookie_cache_signer {
-				Some(signer) => {
-					let signed = signer.sign.call(vec![self.external_view(), data.clone(), json!(max_age.unwrap_or(300))]).await?;
-					signed.as_str().map(String::from).ok_or_else(|| crate::error::Error::internal("cookieCacheSigner.sign returned no value"))?
-				}
+			"jwt" => match self.auth.session_config.cookie_cache_signer.clone() {
+				Some(signer) => signer.sign(self, &data, max_age.unwrap_or(300)).await?,
 				None => crate::jwt::sign(&data, &self.auth.secret, max_age.unwrap_or(300)),
 			},
 			_ => {
@@ -172,13 +169,9 @@ impl Ctx {
 	pub async fn decode_cookie_cache(&self, value: &str) -> Result<Option<(Record, i64)>> {
 		let strategy = self.auth.options.session.cookie_cache.strategy.clone().unwrap_or_else(|| "compact".into());
 		if strategy == "jwt"
-			&& let Some(signer) = &self.auth.session_config.cookie_cache_signer
+			&& let Some(signer) = self.auth.session_config.cookie_cache_signer.clone()
 		{
-			let verified = signer.verify.call(vec![self.external_view(), json!(value)]).await?;
-			let (Some(payload), Some(expires_at)) = (verified.get("payload").and_then(Value::as_object), crate::time::to_ms(&verified["expiresAt"])) else {
-				return Ok(None);
-			};
-			return Ok(Some((payload.clone(), expires_at)));
+			return signer.verify(self, value).await;
 		}
 		Ok(self.decode_builtin_cookie_cache(&strategy, value))
 	}
@@ -288,7 +281,8 @@ fn as_session(v: &Value) -> Option<SessionWithUser> {
 
 /// `parseCookieCachePayload`: `{ session, user, updatedAt, version? }` with
 /// the core session and user fields present.
-fn parse_cache_payload(v: &Value) -> Option<Record> {
+/// `parseCookieCachePayload`: the payload when it has a valid session and user.
+pub fn parse_cache_payload(v: &Value) -> Option<Record> {
 	let o = v.as_object()?;
 	let s = o.get("session")?.as_object()?;
 	let u = o.get("user")?.as_object()?;

@@ -71,6 +71,10 @@ pub fn nullable(s: Schema) -> Schema {
 pub fn array(s: Schema) -> Schema {
 	Schema::Array(Box::new(s))
 }
+/// `z.record(z.string(), s)`.
+pub fn record(s: Schema) -> Schema {
+	Schema::Record(Box::new(s))
+}
 pub fn object(fields: Vec<(&'static str, Schema)>) -> Schema {
 	Schema::Object { fields, loose: false }
 }
