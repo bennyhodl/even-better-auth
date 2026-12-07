@@ -100,7 +100,9 @@ impl Provider for Kakao {
 		if let Some(r) = self.0.user_info_override(tokens).await {
 			return r;
 		}
-		let Some(profile) = self.0.get_json("https://kapi.kakao.com/v2/user/me", &[("authorization", util::bearer(tokens))]).await?.filter(util::truthy) else {
+		let Some(profile) =
+			self.0.get_json("https://kapi.kakao.com/v2/user/me", &[("authorization", util::bearer(tokens))]).await?.filter(util::truthy)
+		else {
 			return Ok(None);
 		};
 		self.user_info_from_profile(profile).await

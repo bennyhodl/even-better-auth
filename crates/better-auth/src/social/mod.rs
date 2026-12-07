@@ -354,9 +354,10 @@ impl Base {
 	pub async fn user_info(&self, user: Map<String, Value>, profile: Value) -> Result<Option<UserInfo>> {
 		let mut user = user;
 		if let Some(map) = &self.options.map_profile_to_user
-			&& let Value::Object(extra) = map.call(vec![profile.clone()]).await? {
-				user.extend(extra);
-			}
+			&& let Value::Object(extra) = map.call(vec![profile.clone()]).await?
+		{
+			user.extend(extra);
+		}
 		Ok(Some(UserInfo { user, data: profile }))
 	}
 

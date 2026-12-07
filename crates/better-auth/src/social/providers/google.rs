@@ -87,8 +87,7 @@ impl Provider for Google {
 			algorithms: vec!["RS256".into()],
 			max_token_age: Some(3600),
 			verify_claims: hd.map(|hd| {
-				let f: crate::social::ClaimsCheck =
-					Arc::new(move |c: &Map<String, Value>| hosted_domain_allowed(Some(&hd), c.get("hd")));
+				let f: crate::social::ClaimsCheck = Arc::new(move |c: &Map<String, Value>| hosted_domain_allowed(Some(&hd), c.get("hd")));
 				f
 			}),
 			..Default::default()

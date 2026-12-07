@@ -221,7 +221,13 @@ impl SqlAdapter {
 		let Some(k) = table.field(field).map(|a| &a.kind) else { return SqlType::Text };
 		match () {
 			_ if k.is("date") && d != Dialect::Sqlite => SqlType::Timestamp,
-			_ if k.is("boolean") => if d == Dialect::Sqlite { SqlType::Int } else { SqlType::Bool },
+			_ if k.is("boolean") => {
+				if d == Dialect::Sqlite {
+					SqlType::Int
+				} else {
+					SqlType::Bool
+				}
+			}
 			_ if (k.is("json") || k.is("string[]") || k.is("number[]")) && d != Dialect::Sqlite => SqlType::Json,
 			_ if k.is("number") => SqlType::Int,
 			_ => SqlType::Text,
@@ -300,9 +306,7 @@ impl SqlAdapter {
 				v if Self::is_id(table, field) => id_out(v),
 				v if k.is("date") => time::normalize(&v).map(Value::String).unwrap_or(v),
 				Value::Number(n) if k.is("boolean") => Value::Bool(n.as_i64() == Some(1)),
-				Value::String(s) if k.is("json") || k.is("string[]") || k.is("number[]") => {
-					serde_json::from_str(&s).unwrap_or(Value::String(s))
-				}
+				Value::String(s) if k.is("json") || k.is("string[]") || k.is("number[]") => serde_json::from_str(&s).unwrap_or(Value::String(s)),
 				Value::String(s) if k.is("number") => {
 					s.parse::<f64>().ok().and_then(serde_json::Number::from_f64).map(Value::Number).unwrap_or(Value::String(s))
 				}
@@ -419,7 +423,10 @@ impl SqlAdapter {
 			}
 			let (join_key, join_table) = self.table(name)?;
 			let refers_to = |t: &Table, target: &str| {
-				t.fields.iter().find(|(_, f)| f.references.as_ref().is_some_and(|r| self.schema.model_key(&r.model) == target)).map(|(k, f)| (k.clone(), f.unique))
+				t.fields
+					.iter()
+					.find(|(_, f)| f.references.as_ref().is_some_and(|r| self.schema.model_key(&r.model) == target))
+					.map(|(k, f)| (k.clone(), f.unique))
 			};
 			// One-to-one: our field references the joined model.
 			if let Some((field, _)) = refers_to(table, join_key) {

@@ -154,14 +154,10 @@ pub async fn generate_state(
 	additional_data: Option<Value>,
 	id_token_nonce: Option<String>,
 ) -> Result<(String, String)> {
-	let callback_url = ctx
-		.body_str("callbackURL")
-		.filter(|s| !s.is_empty())
-		.map(String::from)
-		.or_else(|| match &ctx.auth.options.base_url {
-			Some(crate::options::BaseUrl::Static(s)) if !s.is_empty() => Some(s.clone()),
-			_ => None,
-		});
+	let callback_url = ctx.body_str("callbackURL").filter(|s| !s.is_empty()).map(String::from).or_else(|| match &ctx.auth.options.base_url {
+		Some(crate::options::BaseUrl::Static(s)) if !s.is_empty() => Some(s.clone()),
+		_ => None,
+	});
 	let Some(callback_url) = callback_url else {
 		return Err(ApiError::from_code("BAD_REQUEST", crate::error::codes::CALLBACK_URL_REQUIRED).into());
 	};
@@ -264,10 +260,7 @@ async fn parse_generic_state(ctx: &mut Ctx, state: Option<&str>) -> std::result:
 			.and_then(|d| parse_state_data(&d))
 			.ok_or(StateError { code: "state_invalid", error_url: None })?;
 		if data.get("oauthState").and_then(Value::as_str) != Some(state) {
-			return Err(StateError {
-				code: "state_security_mismatch",
-				error_url: data.get("errorURL").and_then(Value::as_str).map(String::from),
-			});
+			return Err(StateError { code: "state_security_mismatch", error_url: data.get("errorURL").and_then(Value::as_str).map(String::from) });
 		}
 		let _ = ctx.expire_cookie(&cookie);
 		data
@@ -281,8 +274,8 @@ async fn parse_generic_state(ctx: &mut Ctx, state: Option<&str>) -> std::result:
 		let Some(found) = found else {
 			return Err(StateError { code: "state_mismatch", error_url: None });
 		};
-		let data = parse_state_data(str_field(&found, "value").unwrap_or_default())
-			.ok_or(StateError { code: "internal_server_error", error_url: None })?;
+		let data =
+			parse_state_data(str_field(&found, "value").unwrap_or_default()).ok_or(StateError { code: "internal_server_error", error_url: None })?;
 		let error_url = data.get("errorURL").and_then(Value::as_str).map(String::from);
 		if let Some(s) = data.get("oauthState").and_then(Value::as_str)
 			&& s != state
@@ -299,10 +292,7 @@ async fn parse_generic_state(ctx: &mut Ctx, state: Option<&str>) -> std::result:
 		data
 	};
 	if data.get("expiresAt").and_then(Value::as_f64).is_some_and(|e| (e as i64) < runtime::now_ms()) {
-		return Err(StateError {
-			code: "state_mismatch",
-			error_url: data.get("errorURL").and_then(Value::as_str).map(String::from),
-		});
+		return Err(StateError { code: "state_mismatch", error_url: data.get("errorURL").and_then(Value::as_str).map(String::from) });
 	}
 	Ok(data)
 }
@@ -376,7 +366,11 @@ pub struct CallbackParams<'a> {
 }
 
 /// `exchangeOAuthCallback`.
-pub async fn exchange_callback(ctx: &mut Ctx, provider: &Arc<dyn Provider>, params: CallbackParams<'_>) -> std::result::Result<Exchanged, &'static str> {
+pub async fn exchange_callback(
+	ctx: &mut Ctx,
+	provider: &Arc<dyn Provider>,
+	params: CallbackParams<'_>,
+) -> std::result::Result<Exchanged, &'static str> {
 	let CallbackParams { code, code_verifier, iss, device_id, user, id_token_nonce } = params;
 	if let (Some(iss), Some(expected)) = (iss, provider.issuer())
 		&& iss != expected
@@ -405,10 +399,7 @@ pub async fn exchange_callback(ctx: &mut Ctx, provider: &Arc<dyn Provider>, para
 			return Err(INVALID_CODE);
 		}
 	};
-	let input = UserInfoInput {
-		expected_id_token_nonce: id_token_nonce.map(String::from),
-		user: user.and_then(|u| serde_json::from_str(u).ok()),
-	};
+	let input = UserInfoInput { expected_id_token_nonce: id_token_nonce.map(String::from), user: user.and_then(|u| serde_json::from_str(u).ok()) };
 	let info = match provider.get_user_info(&tokens, &input).await {
 		Ok(Some(i)) => i,
 		_ => {
@@ -702,12 +693,7 @@ pub struct UserInfoOptions {
 
 /// `handleOAuthUserInfo`: signs in the owner of the provider account,
 /// links it to a user with the same email when allowed, or creates a user.
-pub async fn handle_oauth_user_info(
-	ctx: &mut Ctx,
-	user_info: Map<String, Value>,
-	account: OAuthAccount,
-	opts: UserInfoOptions,
-) -> Result<Handled> {
+pub async fn handle_oauth_user_info(ctx: &mut Ctx, user_info: Map<String, Value>, account: OAuthAccount, opts: UserInfoOptions) -> Result<Handled> {
 	let mut info = user_info;
 	let verified = info.get("emailVerified").and_then(parse_string_boolean).unwrap_or(false);
 	info.insert("emailVerified".into(), json!(verified));
@@ -754,11 +740,7 @@ pub async fn handle_oauth_user_info(
 				let linking = &ctx.auth.options.account.account_linking;
 				let trusted = ctx.auth.trusted_providers.contains(&account.provider_id);
 				let require_local = linking.require_local_email_verified.unwrap_or(true);
-				if (!trusted && !verified)
-					|| (require_local && !db_verified)
-					|| linking.enabled == Some(false)
-					|| linking.disable_implicit_linking
-				{
+				if (!trusted && !verified) || (require_local && !db_verified) || linking.enabled == Some(false) || linking.disable_implicit_linking {
 					if crate::env::is_development() {
 						ctx.auth.logger.warn(&format!("User already exist but account isn't linked to {}. To read more about how account linking works in Better Auth see https://www.better-auth.com/docs/concepts/users-accounts#account-linking.", account.provider_id));
 					}
@@ -776,7 +758,17 @@ pub async fn handle_oauth_user_info(
 					let mut data = account.record(ctx, true)?;
 					data.insert("userId".into(), json!(db_id));
 					let mut ordered = Record::new();
-					for k in ["providerId", "accountId", "userId", "accessToken", "refreshToken", "idToken", "accessTokenExpiresAt", "refreshTokenExpiresAt", "scope"] {
+					for k in [
+						"providerId",
+						"accountId",
+						"userId",
+						"accessToken",
+						"refreshToken",
+						"idToken",
+						"accessTokenExpiresAt",
+						"refreshTokenExpiresAt",
+						"scope",
+					] {
 						if let Some(v) = data.get(k) {
 							ordered.insert(k.into(), v.clone());
 						}

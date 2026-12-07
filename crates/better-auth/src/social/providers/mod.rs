@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use super::{Base, Provider};
 
-
 /// Builds the provider registered under `id`.
 pub fn create(id: &str, base: Base) -> Option<Arc<dyn Provider>> {
 	Some(match id {

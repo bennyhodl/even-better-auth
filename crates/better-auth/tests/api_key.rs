@@ -72,7 +72,8 @@ async fn keys_are_minted_verified_limited_and_revoked() {
 	assert_eq!(created.api_key.rate_limit_max, Some(1), "a flat rateLimit field is honored");
 
 	// The secret is stored hashed; the key verifies, with the permissions it was given.
-	let verified = keys.verify(VerifyApiKey { permissions: Some(permissions("projects", &["read"])), ..VerifyApiKey::new(created.key.clone()) }).await.unwrap();
+	let verified =
+		keys.verify(VerifyApiKey { permissions: Some(permissions("projects", &["read"])), ..VerifyApiKey::new(created.key.clone()) }).await.unwrap();
 	assert!(verified.valid, "{verified:?}");
 	let seen = verified.key.unwrap();
 	assert_eq!(seen.metadata, Some(json!({ "plan": "pro" })), "metadata comes back an object");
@@ -85,20 +86,30 @@ async fn keys_are_minted_verified_limited_and_revoked() {
 
 	// What the key does not allow is refused, as is a key that was never minted.
 	let other = keys.create(CreateApiKey { user_id: Some(user.id.clone()), ..Default::default() }).await.unwrap();
-	let denied = keys.verify(VerifyApiKey { permissions: Some(permissions("projects", &["write"])), ..VerifyApiKey::new(other.key.clone()) }).await.unwrap();
+	let denied =
+		keys.verify(VerifyApiKey { permissions: Some(permissions("projects", &["write"])), ..VerifyApiKey::new(other.key.clone()) }).await.unwrap();
 	assert_eq!(denied.error.as_ref().and_then(|e| e.code.as_deref()), Some("KEY_NOT_FOUND"));
 	let unknown = keys.verify(VerifyApiKey::new("not-a-key")).await.unwrap();
 	assert_eq!(unknown.error.as_ref().and_then(|e| e.code.as_deref()), Some("INVALID_API_KEY"));
 
 	// The owner disables it; it no longer verifies.
-	let updated = keys.update(UpdateApiKey { user_id: Some(user.id.clone()), enabled: Some(false), ..UpdateApiKey::new(other.api_key.id.clone()) }).await.unwrap();
+	let updated = keys
+		.update(UpdateApiKey { user_id: Some(user.id.clone()), enabled: Some(false), ..UpdateApiKey::new(other.api_key.id.clone()) })
+		.await
+		.unwrap();
 	assert!(!updated.enabled);
 	let disabled = keys.verify(VerifyApiKey::new(other.key.clone())).await.unwrap();
 	assert_eq!(disabled.error.as_ref().and_then(|e| e.code.as_deref()), Some("KEY_DISABLED"));
 
 	// Client-side calls need the owner's session, and list and delete follow it.
 	let signed_in = auth.api().sign_in_email(SignInEmail::new("ada@example.com", "password1234")).with_response().await.unwrap();
-	let cookie: String = signed_in.headers.get_all("set-cookie").iter().map(|v| v.to_str().unwrap().split(';').next().unwrap().to_string()).collect::<Vec<_>>().join("; ");
+	let cookie: String = signed_in
+		.headers
+		.get_all("set-cookie")
+		.iter()
+		.map(|v| v.to_str().unwrap().split(';').next().unwrap().to_string())
+		.collect::<Vec<_>>()
+		.join("; ");
 	let mut headers = http::HeaderMap::new();
 	headers.insert("cookie", cookie.parse().unwrap());
 	let list = keys.list(&headers, ListApiKeys::default()).await.unwrap();
@@ -116,7 +127,9 @@ async fn disabled_paths_stay_off_the_wire_but_open_to_the_server() {
 	let auth = server().await;
 	let user = auth.api().sign_up_email(SignUpEmail::new("Ada", "ada@example.com", "password1234")).await.unwrap().user;
 	let mut svc = auth.service();
-	for (method, path) in [("POST", "/api-key/create"), ("POST", "/api-key/delete"), ("GET", "/api-key/get"), ("GET", "/api-key/list"), ("POST", "/api-key/update")] {
+	for (method, path) in
+		[("POST", "/api-key/create"), ("POST", "/api-key/delete"), ("GET", "/api-key/get"), ("GET", "/api-key/list"), ("POST", "/api-key/update")]
+	{
 		let req = http::Request::builder()
 			.method(method)
 			.uri(format!("/api/auth{path}"))

@@ -68,14 +68,8 @@ pub fn endpoints() -> Vec<Endpoint> {
 			body: Some(selection_schema),
 			..Endpoint::new("getAccessToken", "/get-access-token", &["POST"], |ctx| boxed(get_access_token(ctx)))
 		},
-		Endpoint {
-			body: Some(selection_schema),
-			..Endpoint::new("refreshToken", "/refresh-token", &["POST"], |ctx| boxed(refresh_token(ctx)))
-		},
-		Endpoint {
-			query: Some(selection_schema),
-			..Endpoint::new("accountInfo", "/account-info", &["GET"], |ctx| boxed(account_info(ctx)))
-		},
+		Endpoint { body: Some(selection_schema), ..Endpoint::new("refreshToken", "/refresh-token", &["POST"], |ctx| boxed(refresh_token(ctx))) },
+		Endpoint { query: Some(selection_schema), ..Endpoint::new("accountInfo", "/account-info", &["GET"], |ctx| boxed(account_info(ctx))) },
 	]
 }
 
@@ -290,10 +284,7 @@ async fn valid_access_token(ctx: &mut Ctx, user_id: &str, sel: &Selection, accou
 	let Some(provider) = ctx.auth.provider(&provider_id) else { return Err(not_supported(&provider_id)) };
 	let result: Result<Value> = async {
 		let mut new_tokens: Option<Tokens> = None;
-		let expired = account
-			.get("accessTokenExpiresAt")
-			.and_then(time::to_ms)
-			.is_some_and(|e| e - runtime::now_ms() < 5_000);
+		let expired = account.get("accessTokenExpiresAt").and_then(time::to_ms).is_some_and(|e| e - runtime::now_ms() < 5_000);
 		let refresh = str_field(&account, "refreshToken").filter(|s| !s.is_empty()).map(String::from);
 		if let Some(refresh) = refresh.filter(|_| expired && provider.can_refresh()) {
 			let decrypted = decrypt_token(ctx, &refresh)?;
@@ -308,7 +299,11 @@ async fn valid_access_token(ctx: &mut Ctx, user_id: &str, sel: &Selection, accou
 			update.insert("refreshToken".into(), rt);
 			update.insert(
 				"refreshTokenExpiresAt".into(),
-				t.refresh_token_expires_at.clone().map(Value::String).or_else(|| account.get("refreshTokenExpiresAt").cloned()).unwrap_or(Value::Null),
+				t.refresh_token_expires_at
+					.clone()
+					.map(Value::String)
+					.or_else(|| account.get("refreshTokenExpiresAt").cloned())
+					.unwrap_or(Value::Null),
 			);
 			update.insert(
 				"idToken".into(),
@@ -382,8 +377,7 @@ async fn refresh_token(ctx: &mut Ctx) -> Result<Reply> {
 			Some(r) => set_token(ctx, Some(r))?.unwrap_or_default(),
 			None => refresh.clone(),
 		};
-		let refresh_expires =
-			t.refresh_token_expires_at.clone().map(Value::String).or_else(|| account.get("refreshTokenExpiresAt").cloned());
+		let refresh_expires = t.refresh_token_expires_at.clone().map(Value::String).or_else(|| account.get("refreshTokenExpiresAt").cloned());
 		let id_token = t.id_token.clone().filter(|s| !s.is_empty()).map(Value::String).or_else(|| account.get("idToken").cloned());
 		let mut update = Record::new();
 		update.insert("accessToken".into(), set_token(ctx, t.access_token.as_deref())?.map(Value::String).unwrap_or(Value::Null));
@@ -436,12 +430,7 @@ async fn account_info(ctx: &mut Ctx) -> Result<Reply> {
 	let (account, _) = resolve_account(ctx, &uid, &sel).await?;
 	let provider_id = str_field(&account, "providerId").unwrap_or_default().to_string();
 	let Some(provider) = ctx.auth.provider(&provider_id) else {
-		return Err(ApiError::coded(
-			"BAD_REQUEST",
-			"PROVIDER_NOT_CONFIGURED",
-			"Account is not associated with a configured social provider.",
-		)
-		.into());
+		return Err(ApiError::coded("BAD_REQUEST", "PROVIDER_NOT_CONFIGURED", "Account is not associated with a configured social provider.").into());
 	};
 	let tokens = valid_access_token(ctx, &uid, &sel, Some(account.clone())).await?;
 	let Some(access) = tokens.get("accessToken").and_then(Value::as_str).filter(|s| !s.is_empty()) else {

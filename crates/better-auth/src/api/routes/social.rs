@@ -33,13 +33,7 @@ pub fn sign_in_social_body() -> Schema {
 				(
 					"user",
 					v::optional(v::object(vec![
-						(
-							"name",
-							v::optional(v::object(vec![
-								("firstName", v::optional(v::string())),
-								("lastName", v::optional(v::string())),
-							])),
-						),
+						("name", v::optional(v::object(vec![("firstName", v::optional(v::string())), ("lastName", v::optional(v::string()))]))),
 						("email", v::optional(v::string())),
 					])),
 				),
@@ -272,8 +266,7 @@ async fn callback(ctx: &mut Ctx) -> Result<Reply> {
 		user: user.as_deref(),
 		id_token_nonce: nonce.as_deref(),
 	};
-	let exchanged = match oauth::exchange_callback(ctx, &provider, params).await
-	{
+	let exchanged = match oauth::exchange_callback(ctx, &provider, params).await {
 		Ok(x) => x,
 		Err(e) => return redirect_err(ctx, e, None),
 	};
@@ -294,7 +287,17 @@ async fn callback(ctx: &mut Ctx) -> Result<Reply> {
 		}
 	};
 	if let Some(link) = data.get("link").cloned() {
-		match oauth::link_oauth_account(ctx, &link, &exchanged.user_info, &account, &exchanged.profile, &exchanged.tokens.scopes, account_fields.as_ref()).await? {
+		match oauth::link_oauth_account(
+			ctx,
+			&link,
+			&exchanged.user_info,
+			&account,
+			&exchanged.profile,
+			&exchanged.tokens.scopes,
+			account_fields.as_ref(),
+		)
+		.await?
+		{
 			oauth::LinkResult::Linked => return Err(ctx.redirect(&callback_url).into()),
 			oauth::LinkResult::Failed { code, message } => return redirect_err(ctx, &code, message.as_deref()),
 		}

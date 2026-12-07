@@ -90,10 +90,7 @@ impl CookieFactory {
 	/// under any configured attributes.
 	pub fn create(&self, name: &str, overrides: CookieAttributes) -> AuthCookie {
 		let configured = self.overrides.get(name);
-		let base_name = configured
-			.and_then(|c| c.name.clone())
-			.filter(|n| !n.is_empty())
-			.unwrap_or_else(|| format!("{}.{name}", self.prefix));
+		let base_name = configured.and_then(|c| c.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{}.{name}", self.prefix));
 		let mut attrs = CookieAttributes {
 			secure: Some(self.secure),
 			same_site: Some("lax".into()),
@@ -108,10 +105,7 @@ impl CookieFactory {
 		if let Some(c) = configured {
 			attrs = attrs.merge(&c.attributes);
 		}
-		AuthCookie {
-			name: format!("{}{base_name}", if self.secure { SECURE_COOKIE_PREFIX } else { "" }),
-			attributes: attrs,
-		}
+		AuthCookie { name: format!("{}{base_name}", if self.secure { SECURE_COOKIE_PREFIX } else { "" }), attributes: attrs }
 	}
 }
 
@@ -163,9 +157,7 @@ pub fn serialize_cookie_value(name: &str, value: &str, options: &CookieAttribute
 	let mut cookie = format!("{name}={value}");
 	if let Some(max_age) = opts.max_age.filter(|m| *m >= 0) {
 		if max_age > 34_560_000 {
-			return Err(Error::internal(
-				"Cookies Max-Age SHOULD NOT be greater than 400 days (34560000 seconds) in duration.",
-			));
+			return Err(Error::internal("Cookies Max-Age SHOULD NOT be greater than 400 days (34560000 seconds) in duration."));
 		}
 		cookie.push_str(&format!("; Max-Age={max_age}"));
 	}
@@ -242,9 +234,9 @@ pub fn parse_cookies_lenient(s: &str) -> IndexMap<String, String> {
 
 fn is_cookie_name(s: &str) -> bool {
 	!s.is_empty()
-		&& s.bytes().all(|c| {
-			matches!(c, 0x21 | 0x23..=0x27 | 0x2A | 0x2B | 0x2D | 0x2E | 0x30..=0x39 | 0x41..=0x5A | 0x5E | 0x5F | 0x60 | 0x61..=0x7A | 0x7C | 0x7E)
-		})
+		&& s.bytes().all(
+			|c| matches!(c, 0x21 | 0x23..=0x27 | 0x2A | 0x2B | 0x2D | 0x2E | 0x30..=0x39 | 0x41..=0x5A | 0x5E | 0x5F | 0x60 | 0x61..=0x7A | 0x7C | 0x7E),
+		)
 }
 
 fn is_cookie_value(s: &str) -> bool {
@@ -469,10 +461,7 @@ pub fn chunk_store(cookie_name: &str, request_cookie_header: Option<&str>, value
 	let chunk_size = MAX_COOKIE_SIZE.saturating_sub(overhead);
 	let count = if chunk_size > 0 { value.len().div_ceil(chunk_size) } else { usize::MAX };
 	if count <= 1 {
-		writes.insert(
-			cookie_name.into(),
-			CookieWrite { name: cookie_name.into(), value: value.into(), attributes: attrs.clone() },
-		);
+		writes.insert(cookie_name.into(), CookieWrite { name: cookie_name.into(), value: value.into(), attributes: attrs.clone() });
 		return Chunked { writes: writes.into_values().collect(), too_large: false, chunk_count: 1 };
 	}
 	if count > MAX_COOKIE_CHUNKS {
@@ -492,10 +481,8 @@ pub fn read_chunked(cookie_name: &str, lenient: &IndexMap<String, String>, cooki
 	if let Some(v) = lenient.get(cookie_name).filter(|v| !v.is_empty()) {
 		return Some(v.clone());
 	}
-	let mut chunks: Vec<(usize, String)> = parse_cookies(cookie_header?)
-		.into_iter()
-		.filter_map(|(n, v)| chunk_index(cookie_name, &n).map(|i| (i, v)))
-		.collect();
+	let mut chunks: Vec<(usize, String)> =
+		parse_cookies(cookie_header?).into_iter().filter_map(|(n, v)| chunk_index(cookie_name, &n).map(|i| (i, v))).collect();
 	if chunks.is_empty() {
 		return None;
 	}

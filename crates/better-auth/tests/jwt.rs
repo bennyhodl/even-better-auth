@@ -54,7 +54,8 @@ async fn sign_up(auth: &BetterAuth<App>) -> (String, String) {
 	let (status, headers, body) =
 		call(auth, "POST", "/sign-up/email", None, Some(json!({ "name": "Ada", "email": "ada@example.com", "password": "password1234" }))).await;
 	assert_eq!(status, 200, "{body}");
-	let cookie = headers.get_all("set-cookie").iter().filter_map(|v| v.to_str().ok()?.split(';').next().map(String::from)).collect::<Vec<_>>().join("; ");
+	let cookie =
+		headers.get_all("set-cookie").iter().filter_map(|v| v.to_str().ok()?.split(';').next().map(String::from)).collect::<Vec<_>>().join("; ");
 	(cookie, body["user"]["id"].as_str().unwrap().to_string())
 }
 

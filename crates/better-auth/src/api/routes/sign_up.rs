@@ -28,21 +28,13 @@ pub fn endpoint() -> Endpoint {
 		}),
 		clone_request: true,
 		allowed_media_types: Some(&["application/x-www-form-urlencoded", "application/json"]),
-		..Endpoint::new("signUpEmail", "/sign-up/email", &["POST"], |ctx| {
-			boxed(async move { ctx.in_transaction(|ctx| boxed(sign_up(ctx))).await })
-		})
+		..Endpoint::new("signUpEmail", "/sign-up/email", &["POST"], |ctx| boxed(async move { ctx.in_transaction(|ctx| boxed(sign_up(ctx))).await }))
 	}
 }
 
 /// `createEmailVerificationToken`: a JWT carrying the email (and the new
 /// email for a change).
-pub fn create_email_verification_token(
-	secret: &str,
-	email: &str,
-	update_to: Option<&str>,
-	expires_in: Option<i64>,
-	extra: Option<Value>,
-) -> String {
+pub fn create_email_verification_token(secret: &str, email: &str, update_to: Option<&str>, expires_in: Option<i64>, extra: Option<Value>) -> String {
 	let mut payload = json!({ "email": email.to_lowercase() });
 	if let Some(u) = update_to {
 		payload["updateTo"] = json!(u.to_lowercase());
@@ -202,7 +194,6 @@ async fn sign_up(ctx: &mut Ctx) -> Result<Reply> {
 		return Err(ApiError::from_code("BAD_REQUEST", codes::FAILED_TO_CREATE_SESSION).into());
 	};
 	let token = session["token"].clone();
-	ctx.set_session_cookie(&SessionWithUser { session, user: created }, Some(dont_remember), CookieAttributes::default())
-		.await?;
+	ctx.set_session_cookie(&SessionWithUser { session, user: created }, Some(dont_remember), CookieAttributes::default()).await?;
 	ctx.json(json!({ "token": token, "user": output }))
 }

@@ -77,9 +77,7 @@ impl Provider for Salesforce {
 		let endpoint = self.endpoint("token");
 		let call = token_call(&self.0, &endpoint, TokenEndpointAuth::Default, true);
 		let redirect = super::redirect(&self.0, &req.redirect_uri);
-		oauth2::validate_authorization_code(self.0.http.as_ref(), &call, &req.code, req.code_verifier.as_deref(), &redirect, None)
-			.await
-			.map(Some)
+		oauth2::validate_authorization_code(self.0.http.as_ref(), &call, &req.code, req.code_verifier.as_deref(), &redirect, None).await.map(Some)
 	}
 
 	fn can_refresh(&self) -> bool {

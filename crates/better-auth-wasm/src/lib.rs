@@ -63,7 +63,11 @@ fn js_error(e: JsValue) -> Error {
 	}
 	// Keep a thrown plain value (not an Error) as the cause, as JSON.
 	let is_error = e.is_instance_of::<js_sys::Error>();
-	let cause = if is_error { None } else { js_sys::JSON::stringify(&e).ok().and_then(|s| s.as_string()).and_then(|s| serde_json::from_str(&s).ok()).map(Box::new) };
+	let cause = if is_error {
+		None
+	} else {
+		js_sys::JSON::stringify(&e).ok().and_then(|s| s.as_string()).and_then(|s| serde_json::from_str(&s).ok()).map(Box::new)
+	};
 	Error::Internal { name, message, cause }
 }
 
@@ -382,7 +386,8 @@ impl ContextOverrides {
 		if let Some(s) = self.session_config.and_then(|s| s.cookie_cache_signer)
 			&& ctx.session_config.cookie_cache_signer.is_none()
 		{
-			ctx.session_config.cookie_cache_signer = Some(std::sync::Arc::new(better_auth::context::CallbackCookieCacheSigner { sign: s.sign, verify: s.verify }));
+			ctx.session_config.cookie_cache_signer =
+				Some(std::sync::Arc::new(better_auth::context::CallbackCookieCacheSigner { sign: s.sign, verify: s.verify }));
 		}
 	}
 }
@@ -577,9 +582,7 @@ impl better_auth::social::Provider for JsProvider {
 		self.run("revokeToken", vec![json!(token)]).await.map(|_| ())
 	}
 	async fn end_session_url(&self, id_token: Option<&str>, post: Option<&str>, state: Option<&str>) -> Result<Option<String>> {
-		let out = self
-			.run("createEndSessionURL", vec![json!({ "idToken": id_token, "postLogoutRedirectURI": post, "state": state })])
-			.await?;
+		let out = self.run("createEndSessionURL", vec![json!({ "idToken": id_token, "postLogoutRedirectURI": post, "state": state })]).await?;
 		Ok(out.as_str().map(String::from))
 	}
 	async fn account_subject(&self, t: &better_auth::oauth2::Tokens, profile: &Value) -> Result<Value> {
@@ -627,20 +630,21 @@ async fn provider_direct(p: &Arc<dyn better_auth::social::Provider>, method: &st
 			let input = UserInfoInput { expected_id_token_nonce: s("expectedIdTokenNonce"), user: arg.get("user").cloned() };
 			p.get_user_info(&t, &input).await?.map(|i| json!({ "user": i.user, "data": i.data })).unwrap_or(Value::Null)
 		}
-		"getUserInfoFromIdToken" => {
-			p.user_info_from_id_token(arg.as_str().unwrap_or_default()).await?.map(|i| json!({ "user": i.user, "data": i.data })).unwrap_or(Value::Null)
-		}
+		"getUserInfoFromIdToken" => p
+			.user_info_from_id_token(arg.as_str().unwrap_or_default())
+			.await?
+			.map(|i| json!({ "user": i.user, "data": i.data }))
+			.unwrap_or(Value::Null),
 		"refreshAccessToken" => p.refresh_access_token(arg.as_str().unwrap_or_default()).await?.to_json(),
 		"revokeToken" => {
 			p.revoke_token(arg.as_str().unwrap_or_default()).await?;
 			Value::Null
 		}
-		"createEndSessionURL" => {
-			p.end_session_url(s("idToken").as_deref(), s("postLogoutRedirectURI").as_deref(), s("state").as_deref())
-				.await?
-				.map(Value::String)
-				.unwrap_or(Value::Null)
-		}
+		"createEndSessionURL" => p
+			.end_session_url(s("idToken").as_deref(), s("postLogoutRedirectURI").as_deref(), s("state").as_deref())
+			.await?
+			.map(Value::String)
+			.unwrap_or(Value::Null),
 		"verifyIdToken" => {
 			let nonce = a.get(1).and_then(Value::as_str);
 			json!(better_auth::social::verify_provider_id_token(p.as_ref(), arg.as_str().unwrap_or_default(), nonce, Value::Null).await)
@@ -739,15 +743,13 @@ impl Auth {
 		let raw: Value = serde_json::from_str(&options_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
 		// `$hostProviders`: providers JS supplied (see `JsProvider`);
 		// `$contextOverrides`: context fields JS plugins' `init` replaced.
-		let (options, host_providers, overrides): (Options, Vec<HostProviderSpec>, ContextOverrides) = better_auth::callback::with_resolver(
-			resolver(invoke),
-			|| -> std::result::Result<_, serde_json::Error> {
+		let (options, host_providers, overrides): (Options, Vec<HostProviderSpec>, ContextOverrides) =
+			better_auth::callback::with_resolver(resolver(invoke), || -> std::result::Result<_, serde_json::Error> {
 				let hosts = raw.get("$hostProviders").cloned().map(serde_json::from_value).transpose()?.unwrap_or_default();
 				let overrides = raw.get("$contextOverrides").cloned().map(serde_json::from_value).transpose()?.unwrap_or_default();
 				Ok((serde_json::from_value::<Options>(raw)?, hosts, overrides))
-			},
-		)
-		.map_err(|e| JsValue::from_str(&format!("invalid options: {e}")))?;
+			})
+			.map_err(|e| JsValue::from_str(&format!("invalid options: {e}")))?;
 		let schema_check = get("schemaCheck").ok();
 		let js_adapter = JsAdapter { call: adapter_fn, txn: txn_fn, id: adapter_id, handle: None, schema_check };
 		let adapter: Arc<dyn Adapter> = Arc::new(js_adapter.clone());
@@ -764,7 +766,9 @@ impl Auth {
 			.into_iter()
 			.map(|spec| ProviderMeta::Host(Box::new(HostProvider { spec, http: http.clone() })))
 			.chain(providers.iter().map(|p| ProviderMeta::Rust(p.clone())))
-			.map(|meta| Arc::new(JsProvider { meta, call: provider_call.clone(), prop: provider_prop.clone() }) as Arc<dyn better_auth::social::Provider>)
+			.map(|meta| {
+				Arc::new(JsProvider { meta, call: provider_call.clone(), prop: provider_prop.clone() }) as Arc<dyn better_auth::social::Provider>
+			})
 			.collect();
 		Ok(Auth { inner: BetterAuth::from_context(ctx), providers, js_adapter })
 	}
@@ -863,10 +867,7 @@ impl Auth {
 			"hash" => json!(p.hash(args.first().and_then(Value::as_str).unwrap_or_default()).await.map_err(to_js)?),
 			_ => {
 				let a = args.first().cloned().unwrap_or(Value::Null);
-				json!(p
-					.verify(a["hash"].as_str().unwrap_or_default(), a["password"].as_str().unwrap_or_default())
-					.await
-					.map_err(to_js)?)
+				json!(p.verify(a["hash"].as_str().unwrap_or_default(), a["password"].as_str().unwrap_or_default()).await.map_err(to_js)?)
 			}
 		};
 		Ok(out.to_string())
@@ -1053,7 +1054,15 @@ async fn internal_call(auth: &BetterAuth, scope: &better_auth::db::Scope, method
 		"reserveVerificationValue" => {
 			let d = rec(at(0));
 			let expires = d.get("expiresAt").and_then(better_auth::time::normalize).unwrap_or_default();
-			json!(ia.reserve_verification_value(&scope, better_auth::db::str_field(&d, "identifier").unwrap_or_default(), better_auth::db::str_field(&d, "value").unwrap_or_default(), &expires).await?)
+			json!(
+				ia.reserve_verification_value(
+					&scope,
+					better_auth::db::str_field(&d, "identifier").unwrap_or_default(),
+					better_auth::db::str_field(&d, "value").unwrap_or_default(),
+					&expires
+				)
+				.await?
+			)
 		}
 		"updateVerificationByIdentifier" | "updateVerificationValue" => {
 			opt_rec(ia.update_verification_by_identifier(&scope, &s(at(0)), rec(at(1))).await?)
@@ -1107,10 +1116,7 @@ fn secret_config(v: &Value) -> Option<better_auth::crypto::SecretConfig> {
 	let keys = v.get("keys")?.as_array()?;
 	Some(better_auth::crypto::SecretConfig {
 		current_version: v.get("currentVersion")?.as_u64()? as u32,
-		keys: keys
-			.iter()
-			.filter_map(|p| Some((p.get(0)?.as_u64()? as u32, p.get(1)?.as_str()?.to_string())))
-			.collect(),
+		keys: keys.iter().filter_map(|p| Some((p.get(0)?.as_u64()? as u32, p.get(1)?.as_str()?.to_string()))).collect(),
 		legacy_secret: v.get("legacySecret").and_then(Value::as_str).map(String::from),
 	})
 }
@@ -1276,7 +1282,11 @@ fn helper_call(name: &str, a: &[Value]) -> Result<Value> {
 				sink.borrow_mut().push(args.get(1).cloned().unwrap_or(Value::Null));
 				boxed(async { Ok(Value::Null) })
 			});
-			let logger = better_auth::logger::Logger::new(&better_auth::options::LoggerOptions { log: Some(log), level: Some("debug".into()), ..Default::default() });
+			let logger = better_auth::logger::Logger::new(&better_auth::options::LoggerOptions {
+				log: Some(log),
+				level: Some("debug".into()),
+				..Default::default()
+			});
 			better_auth::context::validate_secrets(&entries, &logger)?;
 			let out = warnings.borrow().clone();
 			json!({ "warnings": out })
@@ -1308,7 +1318,11 @@ fn helper_call(name: &str, a: &[Value]) -> Result<Value> {
 			json!(better_auth::db::indexes::index_name(&s0(), &index.fields, index.unique == Some(true), index.name.as_deref())?)
 		}
 		"getDatabaseFieldIndexName" => {
-			json!(better_auth::db::indexes::field_index_name(&s0(), &arg_str(a, 1).unwrap_or_default(), a.get(2).and_then(Value::as_bool).unwrap_or(false)))
+			json!(better_auth::db::indexes::field_index_name(
+				&s0(),
+				&arg_str(a, 1).unwrap_or_default(),
+				a.get(2).and_then(Value::as_bool).unwrap_or(false)
+			))
 		}
 		"resolveDatabaseTableIndexes" => {
 			let o = a.first().cloned().unwrap_or(Value::Null);
@@ -1341,7 +1355,12 @@ fn helper_call(name: &str, a: &[Value]) -> Result<Value> {
 				})
 				.collect();
 			let mysql = o.get("dialect").and_then(Value::as_str) == Some("mysql");
-			match better_auth::db::indexes::index_string_length(o.get("columnName").and_then(Value::as_str).unwrap_or_default(), mysql, &fields, &resolved) {
+			match better_auth::db::indexes::index_string_length(
+				o.get("columnName").and_then(Value::as_str).unwrap_or_default(),
+				mysql,
+				&fields,
+				&resolved,
+			) {
 				Some(n) => json!(n),
 				None => json!({ "$undefined": true }),
 			}
@@ -1526,7 +1545,6 @@ pub fn helper(name: String, args_json: String) -> std::result::Result<String, Js
 	let inert = |_| Callback::new(|_| boxed(async { Err(Error::internal("a pure helper cannot call user code")) }));
 	Ok(better_auth::callback::with_resolver(inert, || helper_call(&name, &args)).map_err(to_js)?.to_string())
 }
-
 
 /// Rust code used on its own, outside a server, with the bridge's HTTP client
 /// and callbacks: providers behind upstream's factories (`google(options)`)

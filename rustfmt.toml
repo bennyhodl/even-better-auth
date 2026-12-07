@@ -1,0 +1,4 @@
+# Tabs, and the line width the code was written to.
+hard_tabs = true
+max_width = 150
+use_small_heuristics = "Max"

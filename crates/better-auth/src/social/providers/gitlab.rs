@@ -67,9 +67,15 @@ impl Provider for Gitlab {
 		}
 		// `??`, not `||`: an empty name stays empty. GitLab may provide
 		// email_verified, but not always; default to false.
-		let name = profile.get("name").filter(|v| !v.is_null()).or_else(|| profile.get("username")).filter(|v| !v.is_null()).cloned().unwrap_or(json!(""));
+		let name =
+			profile.get("name").filter(|v| !v.is_null()).or_else(|| profile.get("username")).filter(|v| !v.is_null()).cloned().unwrap_or(json!(""));
 		let verified = profile.get("email_verified").filter(|v| !v.is_null()).cloned().unwrap_or(json!(false));
-		let user = user_map(&[("name", name), ("email", util::field(&profile, "email")), ("image", util::field(&profile, "avatar_url")), ("emailVerified", verified)]);
+		let user = user_map(&[
+			("name", name),
+			("email", util::field(&profile, "email")),
+			("image", util::field(&profile, "avatar_url")),
+			("emailVerified", verified),
+		]);
 		self.0.user_info(user, profile).await
 	}
 

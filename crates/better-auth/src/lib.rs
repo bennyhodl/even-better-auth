@@ -100,12 +100,12 @@ use std::sync::Arc;
 
 pub use api::router::HttpRequest;
 pub use api::{Input, Output, RawResponse, Reply};
+pub use builder::Builder;
 pub use callback::Callback;
 pub use context::AuthContext;
-pub use builder::Builder;
 pub use db::{Adapter, Transaction};
-pub use hooks::{Auth, Dynamic};
 pub use error::{ApiError, Error, Result};
+pub use hooks::{Auth, Dynamic};
 pub use options::Options;
 
 use crate::options::BaseUrl;
@@ -135,12 +135,7 @@ impl<A: Auth> BetterAuth<A> {
 	/// is the database (pass `has_database = false` for a stateless,
 	/// cookie-only setup); `http` makes OAuth calls. [`builder`](Self::builder)
 	/// is the typed way in.
-	pub async fn new(
-		options: Options,
-		adapter: Arc<dyn Adapter>,
-		http: http_client::SharedHttp,
-		has_database: bool,
-	) -> Result<Self> {
+	pub async fn new(options: Options, adapter: Arc<dyn Adapter>, http: http_client::SharedHttp, has_database: bool) -> Result<Self> {
 		let hooks = Arc::new(hooks::CallbackHooks::from_options(&options));
 		Ok(Self::from_context(AuthContext::new(options, adapter, http, has_database, hooks).await?))
 	}
@@ -188,15 +183,17 @@ impl<A: Auth> BetterAuth<A> {
 		let root = self.ctx.adapter.clone();
 		let slot: Arc<std::sync::Mutex<Option<(T, Transaction)>>> = Default::default();
 		let out = slot.clone();
-		self.ctx.adapter.transaction(Box::new(move |trx| {
-			runtime::boxed(async move {
-				let tx = Transaction::new(trx, root);
-				let value = work(tx.clone()).await?;
-				*out.lock().unwrap() = Some((value, tx));
-				Ok(())
-			})
-		}))
-		.await?;
+		self.ctx
+			.adapter
+			.transaction(Box::new(move |trx| {
+				runtime::boxed(async move {
+					let tx = Transaction::new(trx, root);
+					let value = work(tx.clone()).await?;
+					*out.lock().unwrap() = Some((value, tx));
+					Ok(())
+				})
+			}))
+			.await?;
 		let (value, tx) = slot.lock().unwrap().take().expect("transaction work produced a value");
 		tx.committed().await?;
 		Ok(value)
@@ -206,8 +203,7 @@ impl<A: Auth> BetterAuth<A> {
 	/// [`api`](Self::api) covers the core endpoints; this reaches the rest
 	/// (plugins).
 	pub async fn call(&self, key: &str, input: Input) -> Result<Output> {
-		let endpoint = api::find_endpoint(&self.ctx, key)
-			.ok_or_else(|| Error::internal(format!("auth.api.{key} is not a function")))?;
+		let endpoint = api::find_endpoint(&self.ctx, key).ok_or_else(|| Error::internal(format!("auth.api.{key} is not a function")))?;
 		// Inside a transaction, through it: the pool may have no other
 		// connection to spare.
 		input.transaction.as_ref().map_or(&self.ctx.adapter, Transaction::adapter).check_schema().await?;
@@ -252,7 +248,9 @@ impl<A: Auth> BetterAuth<A> {
 			(None, Some((h, _))) => Some((ctx.base_url.clone(), "GET".to_string(), h.clone())),
 			(None, None) => None,
 		}
-		.map(|(url, method, headers)| serde_json::json!({ "$request": { "url": url, "method": method, "headers": api::ctx_headers_json(&headers) } }));
+		.map(
+			|(url, method, headers)| serde_json::json!({ "$request": { "url": url, "method": method, "headers": api::ctx_headers_json(&headers) } }),
+		);
 		ctx.trusted_origins = ctx.compute_trusted_origins(request.clone()).await?;
 		ctx.trusted_providers = ctx.compute_trusted_providers(request).await?;
 		Ok(Arc::new(ctx))

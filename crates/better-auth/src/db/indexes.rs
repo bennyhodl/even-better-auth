@@ -64,8 +64,8 @@ pub fn index_name(table: &str, columns: &[String], unique: bool, explicit: Optio
 		if name.trim().is_empty() {
 			return Err(Error::config("Database index names must contain at least one visible character."));
 		}
-		let valid = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-			&& name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+		let valid =
+			name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
 		if !valid {
 			return Err(Error::config(
 				"Database index names must start with a letter or underscore and contain only letters, numbers, and underscores.",
@@ -190,7 +190,9 @@ pub fn resolve_schema_indexes(sources: &[IndexSource<'_>]) -> Result<IndexMap<St
 				)));
 			}
 			if let Some(owner) = field_owner.get(&key) {
-				return Err(Error::config(format!("Database field-level index name \"{index}\" is used by both table \"{owner}\" and table \"{table}\".")));
+				return Err(Error::config(format!(
+					"Database field-level index name \"{index}\" is used by both table \"{owner}\" and table \"{table}\"."
+				)));
 			}
 			field_owner.insert(key, table.clone());
 		}

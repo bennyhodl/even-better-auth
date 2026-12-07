@@ -23,9 +23,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 			operation_id: Some("resetPasswordCallback"),
 			query: Some(|| v::object(vec![("callbackURL", v::string())])),
 			middleware: &[callback_origin_check],
-			..Endpoint::new("requestPasswordResetCallback", "/reset-password/:token", &["GET"], |ctx| {
-				boxed(request_password_reset_callback(ctx))
-			})
+			..Endpoint::new("requestPasswordResetCallback", "/reset-password/:token", &["GET"], |ctx| boxed(request_password_reset_callback(ctx)))
 		},
 		Endpoint {
 			operation_id: Some("resetPassword"),
@@ -60,9 +58,7 @@ const RESET_MESSAGE: &str = "If this email exists in our system, check your emai
 async fn request_password_reset(ctx: &mut Ctx) -> Result<Reply> {
 	let opts = ctx.auth.options.clone();
 	let Some(send) = &opts.email_and_password.send_reset_password else {
-		ctx.auth.logger.error(
-			"Reset password isn't enabled.Please pass an emailAndPassword.sendResetPassword function in your auth config!",
-		);
+		ctx.auth.logger.error("Reset password isn't enabled.Please pass an emailAndPassword.sendResetPassword function in your auth config!");
 		return Err(ApiError::from_code("BAD_REQUEST", codes::RESET_PASSWORD_DISABLED).into());
 	};
 	let email = ctx.body_str("email").unwrap_or_default().to_string();
@@ -114,11 +110,7 @@ async fn request_password_reset_callback(ctx: &mut Ctx) -> Result<Reply> {
 	}
 	let scope = ctx.scope().clone();
 	let found = ctx.internal().find_verification_value(&scope, &format!("reset-password:{token}")).await?;
-	let valid = found
-		.as_ref()
-		.and_then(|v| v.get("expiresAt"))
-		.and_then(crate::time::to_ms)
-		.is_some_and(|e| e >= runtime::now_ms());
+	let valid = found.as_ref().and_then(|v| v.get("expiresAt")).and_then(crate::time::to_ms).is_some_and(|e| e >= runtime::now_ms());
 	if !valid {
 		let url = error_url(&callback);
 		return Err(ctx.redirect(&url).into());
@@ -128,11 +120,7 @@ async fn request_password_reset_callback(ctx: &mut Ctx) -> Result<Reply> {
 }
 
 async fn reset_password(ctx: &mut Ctx) -> Result<Reply> {
-	let token = ctx
-		.body_str("token")
-		.filter(|s| !s.is_empty())
-		.or_else(|| ctx.query_str("token").filter(|s| !s.is_empty()))
-		.map(String::from);
+	let token = ctx.body_str("token").filter(|s| !s.is_empty()).or_else(|| ctx.query_str("token").filter(|s| !s.is_empty())).map(String::from);
 	let Some(token) = token else {
 		return Err(ApiError::from_code("BAD_REQUEST", codes::INVALID_TOKEN).into());
 	};
@@ -142,8 +130,7 @@ async fn reset_password(ctx: &mut Ctx) -> Result<Reply> {
 	let id = format!("reset-password:{token}");
 	let scope = ctx.scope().clone();
 	let found = ctx.internal().find_verification_value(&scope, &id).await?;
-	let Some(found) = found.filter(|v| v.get("expiresAt").and_then(crate::time::to_ms).is_some_and(|e| e >= runtime::now_ms()))
-	else {
+	let Some(found) = found.filter(|v| v.get("expiresAt").and_then(crate::time::to_ms).is_some_and(|e| e >= runtime::now_ms())) else {
 		return Err(ApiError::from_code("BAD_REQUEST", codes::INVALID_TOKEN).into());
 	};
 	let user_id = str_field(&found, "value").unwrap_or_default().to_string();

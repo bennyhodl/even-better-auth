@@ -38,9 +38,7 @@ impl Provider for Twitter {
 	async fn validate_authorization_code(&self, req: CodeExchange) -> Result<Option<Tokens>> {
 		let call = token_call(&self.0, TOKEN_ENDPOINT, TokenEndpointAuth::Basic, true);
 		let redirect = super::redirect(&self.0, &req.redirect_uri);
-		oauth2::validate_authorization_code(self.0.http.as_ref(), &call, &req.code, req.code_verifier.as_deref(), &redirect, None)
-			.await
-			.map(Some)
+		oauth2::validate_authorization_code(self.0.http.as_ref(), &call, &req.code, req.code_verifier.as_deref(), &redirect, None).await.map(Some)
 	}
 
 	fn can_refresh(&self) -> bool {

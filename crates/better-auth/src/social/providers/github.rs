@@ -34,8 +34,7 @@ impl Provider for Github {
 
 	async fn validate_authorization_code(&self, req: CodeExchange) -> Result<Option<Tokens>> {
 		let call = self.0.token_call(TOKEN_ENDPOINT);
-		let request =
-			oauth2::authorization_code_request(&call, &req.code, req.code_verifier.as_deref(), &req.redirect_uri, None).await?;
+		let request = oauth2::authorization_code_request(&call, &req.code, req.code_verifier.as_deref(), &req.redirect_uri, None).await?;
 		let res = self
 			.0
 			.http

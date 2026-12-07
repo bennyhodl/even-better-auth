@@ -173,11 +173,9 @@ pub struct AuthorizationUrl<'a> {
 /// `createAuthorizationURL`.
 pub fn create_authorization_url(p: AuthorizationUrl<'_>) -> Result<url::Url> {
 	let mut params: Vec<(String, String)> = vec![];
-	let set = |params: &mut Vec<(String, String)>, k: &str, v: &str| {
-		match params.iter_mut().find(|(n, _)| n == k) {
-			Some(e) => e.1 = v.to_string(),
-			None => params.push((k.into(), v.into())),
-		}
+	let set = |params: &mut Vec<(String, String)>, k: &str, v: &str| match params.iter_mut().find(|(n, _)| n == k) {
+		Some(e) => e.1 = v.to_string(),
+		None => params.push((k.into(), v.into())),
 	};
 	set(&mut params, "response_type", p.response_type.filter(|s| !s.is_empty()).unwrap_or("code"));
 	let client_id = p.client_id.clone().ok_or_else(|| Error::internal("OAuth provider requires clientId"))?;
@@ -274,10 +272,7 @@ pub enum TokenEndpointAuth {
 /// `encodeBasicCredentials`.
 pub fn encode_basic_credentials(client_id: &str, client_secret: &str) -> String {
 	let enc = |s: &str| crate::url::form_urlencode(&[("v", s)])["v=".len()..].to_string();
-	format!(
-		"Basic {}",
-		base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", enc(client_id), enc(client_secret)))
-	)
+	format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", enc(client_id), enc(client_secret))))
 }
 
 /// `decodeBasicCredentials`.
@@ -448,10 +443,8 @@ pub async fn authorization_code_request(
 	redirect_uri: &str,
 	device_id: Option<&str>,
 ) -> Result<TokenRequest> {
-	let mut headers: Vec<(String, String)> = vec![
-		("content-type".into(), "application/x-www-form-urlencoded".into()),
-		("accept".into(), "application/json".into()),
-	];
+	let mut headers: Vec<(String, String)> =
+		vec![("content-type".into(), "application/x-www-form-urlencoded".into()), ("accept".into(), "application/json".into())];
 	for (k, v) in &call.headers {
 		let k = k.to_lowercase();
 		headers.retain(|(n, _)| *n != k);
@@ -523,10 +516,8 @@ const BLOCKED_REFRESH_PARAMS: [&str; 5] = ["grant_type", "refresh_token", "__pro
 
 /// `refreshAccessTokenRequest`.
 pub async fn refresh_access_token_request(call: &TokenCall<'_>, refresh_token: &str) -> Result<TokenRequest> {
-	let mut headers: Vec<(String, String)> = vec![
-		("content-type".into(), "application/x-www-form-urlencoded".into()),
-		("accept".into(), "application/json".into()),
-	];
+	let mut headers: Vec<(String, String)> =
+		vec![("content-type".into(), "application/x-www-form-urlencoded".into()), ("accept".into(), "application/json".into())];
 	for (k, v) in &call.headers {
 		let k = k.to_lowercase();
 		headers.retain(|(n, _)| *n != k);
@@ -576,10 +567,8 @@ pub async fn refresh_access_token(http: &dyn HttpClient, call: &TokenCall<'_>, r
 /// its authentication and `resource`: upstream sends no extra headers or
 /// parameters with it.
 pub async fn client_credentials_token_request(call: &TokenCall<'_>, scope: Option<&str>) -> Result<TokenRequest> {
-	let mut headers: Vec<(String, String)> = vec![
-		("content-type".into(), "application/x-www-form-urlencoded".into()),
-		("accept".into(), "application/json".into()),
-	];
+	let mut headers: Vec<(String, String)> =
+		vec![("content-type".into(), "application/x-www-form-urlencoded".into()), ("accept".into(), "application/json".into())];
 	let mut body: Vec<(String, String)> = vec![];
 	body_set(&mut body, "grant_type", "client_credentials");
 	if let Some(scope) = scope.filter(|s| !s.is_empty()) {

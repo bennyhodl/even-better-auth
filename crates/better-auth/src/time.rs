@@ -56,10 +56,13 @@ pub fn normalize(v: &Value) -> Option<String> {
 pub fn duration_ms(value: &str) -> crate::error::Result<f64> {
 	static RE: std::sync::OnceLock<regex_lite::Regex> = std::sync::OnceLock::new();
 	let re = RE.get_or_init(|| {
-		regex_lite::Regex::new(r"(?i)^(\+|-)? ?(\d+|\d+\.\d+) ?(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|mo|years?|yrs?|y)(?: (ago|from now))?$")
-			.expect("a valid pattern")
+		regex_lite::Regex::new(
+			r"(?i)^(\+|-)? ?(\d+|\d+\.\d+) ?(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|mo|years?|yrs?|y)(?: (ago|from now))?$",
+		)
+		.expect("a valid pattern")
 	});
-	let invalid = || crate::error::Error::internal(format!("Invalid time string format: \"{value}\". Use formats like \"7d\", \"30m\", \"1 hour\", etc."));
+	let invalid =
+		|| crate::error::Error::internal(format!("Invalid time string format: \"{value}\". Use formats like \"7d\", \"30m\", \"1 hour\", etc."));
 	let m = re.captures(value).ok_or_else(invalid)?;
 	let (sign, suffix) = (m.get(1).map(|x| x.as_str()), m.get(4).map(|x| x.as_str().to_ascii_lowercase()));
 	if sign.is_some() && suffix.is_some() {

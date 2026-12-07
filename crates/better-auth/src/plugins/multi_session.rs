@@ -125,7 +125,8 @@ async fn set_active_session(ctx: &mut Ctx) -> Result<Reply> {
 	// value, not the name.
 	let scope = ctx.scope().clone();
 	let session = ctx.internal().find_session(&scope, &cookie).await?;
-	let Some(session) = session.filter(|s| s.session.get("expiresAt").and_then(crate::time::to_ms).is_none_or(|e| e >= crate::runtime::now_ms())) else {
+	let Some(session) = session.filter(|s| s.session.get("expiresAt").and_then(crate::time::to_ms).is_none_or(|e| e >= crate::runtime::now_ms()))
+	else {
 		let cookie = session_token_cookie(ctx, name);
 		ctx.expire_cookie(&cookie)?;
 		return Err(invalid_token());
@@ -148,11 +149,7 @@ async fn revoke_device_session(ctx: &mut Ctx) -> Result<Reply> {
 		return ctx.json(json!({ "status": true }));
 	}
 	let tokens = if ctx.header("cookie").is_some() { multi_session_tokens(ctx) } else { vec![] };
-	let next = if tokens.is_empty() {
-		None
-	} else {
-		ctx.internal().find_sessions(&scope, &tokens, false).await?.into_iter().find(expires_after_now)
-	};
+	let next = if tokens.is_empty() { None } else { ctx.internal().find_sessions(&scope, &tokens, false).await?.into_iter().find(expires_after_now) };
 	match next {
 		Some(s) => ctx.set_session_cookie(&s, None, CookieAttributes::default()).await?,
 		None => ctx.delete_session_cookie(false)?,

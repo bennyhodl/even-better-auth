@@ -40,11 +40,7 @@ impl PayPal {
 		};
 		if let Some(id_token) = tokens.id_token.as_deref().filter(|s| !s.is_empty()) {
 			let Some(claims) = oauth2::decode_jwt(id_token) else {
-				self.0.logger.log(
-					Level::Error,
-					"Failed to decode PayPal ID token:",
-					vec![json!({ "name": "JWTInvalid", "message": "Invalid JWT" })],
-				);
+				self.0.logger.log(Level::Error, "Failed to decode PayPal ID token:", vec![json!({ "name": "JWTInvalid", "message": "Invalid JWT" })]);
 				return Ok(None);
 			};
 			let id_token_subject = claims.get("sub").cloned().unwrap_or(Value::Null);

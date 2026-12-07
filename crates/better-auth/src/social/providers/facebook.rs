@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::group_a_util::{self as util, identity};
 use crate::error::{Error, Result};
-use crate::http_client::{FetchRequest};
+use crate::http_client::FetchRequest;
 use crate::oauth2::{self, Tokens};
 use crate::social::{AuthorizationRequest, Base, CodeExchange, IdTokenConfig, Provider, UserInfo, UserInfoInput, user_map};
 
@@ -22,8 +22,8 @@ impl Facebook {
 			return Ok(None);
 		};
 		let app_access_token = format!("{primary}|{secret}");
-		let request = FetchRequest::get("https://graph.facebook.com/debug_token")
-			.query(&[("input_token", access_token), ("access_token", &app_access_token)]);
+		let request =
+			FetchRequest::get("https://graph.facebook.com/debug_token").query(&[("input_token", access_token), ("access_token", &app_access_token)]);
 		let res = self.0.http.fetch(request).await?;
 		let Some(data) = res.data().and_then(|d| d.get("data").cloned()).filter(util::truthy) else { return Ok(None) };
 		match (data.get("is_valid"), util::truthy_str(data.get("app_id")), util::truthy_str(data.get("user_id"))) {

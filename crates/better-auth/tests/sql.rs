@@ -139,7 +139,10 @@ async fn sqlite_schema_mismatch() {
 
 	// Fixing the schema and migrating clears the verdict.
 	let options = options();
-	let fixed = SqlAdapter::new(Arc::new(SqlxExecutor::new(sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap())), &options);
+	let fixed = SqlAdapter::new(
+		Arc::new(SqlxExecutor::new(sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap())),
+		&options,
+	);
 	fixed.migrate().await.unwrap();
 	assert!(better_auth::Adapter::check_schema(&fixed).await.is_ok());
 	let _ = adapter;
@@ -171,7 +174,10 @@ async fn sqlite_plugin_table_indexes() {
 	let adapter = SqlAdapter::new(Arc::new(SqlxExecutor::new(pool.clone())), &options);
 	let statements = adapter.migration_sql().await.unwrap();
 	assert!(
-		statements.contains(&r#"create unique index "directory_identity_providerId_externalId_uidx" on "directory_identity" ("providerId", "externalId")"#.to_string()),
+		statements.contains(
+			&r#"create unique index "directory_identity_providerId_externalId_uidx" on "directory_identity" ("providerId", "externalId")"#
+				.to_string()
+		),
 		"{statements:#?}"
 	);
 	adapter.migrate().await.unwrap();

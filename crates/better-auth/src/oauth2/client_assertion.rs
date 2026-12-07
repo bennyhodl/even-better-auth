@@ -125,14 +125,25 @@ mod tests {
 	const ENDPOINT: &str = "https://as.example/token";
 
 	fn checks(alg: &str) -> VerifyOptions {
-		VerifyOptions { issuer: vec![CLIENT.into()], subject: Some(CLIENT.into()), audience: vec![ENDPOINT.into()], algorithms: vec![alg.into()], ..Default::default() }
+		VerifyOptions {
+			issuer: vec![CLIENT.into()],
+			subject: Some(CLIENT.into()),
+			audience: vec![ENDPOINT.into()],
+			algorithms: vec![alg.into()],
+			..Default::default()
+		}
 	}
 
 	#[test]
 	fn every_algorithm_signs_an_assertion_its_public_key_verifies() {
 		for alg in PRIVATE_KEY_JWT_SIGNING_ALGORITHMS {
 			let pair = crate::jose::generate(alg, None).unwrap();
-			let options = PrivateKeyJwt { private_key_jwk: Some(pair.private), algorithm: Some(alg.to_string()), kid: Some("key-1".into()), ..Default::default() };
+			let options = PrivateKeyJwt {
+				private_key_jwk: Some(pair.private),
+				algorithm: Some(alg.to_string()),
+				kid: Some("key-1".into()),
+				..Default::default()
+			};
 			let assertion = options.sign(CLIENT, ENDPOINT).unwrap();
 			let mut public = pair.public;
 			public["kid"] = json!("key-1");

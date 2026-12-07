@@ -130,10 +130,8 @@ async fn typed_calls_hooks_and_extra_columns() {
 
 	// Sign-up sets the client's extra column; the server's default and
 	// before-hook fill the rest.
-	let signed_up = api
-		.sign_up_email(SignUpEmail::new("Ada", "ada@example.com", "password1234").extra(UserInput { nickname: "countess".into() }))
-		.await
-		.unwrap();
+	let signed_up =
+		api.sign_up_email(SignUpEmail::new("Ada", "ada@example.com", "password1234").extra(UserInput { nickname: "countess".into() })).await.unwrap();
 	assert_eq!(signed_up.user.extra.role, "member");
 	assert_eq!(signed_up.user.extra.nickname.as_deref(), Some("countess"));
 	let grace = api.sign_up_email(SignUpEmail::new("Grace", "grace@example.com", "password1234")).await.unwrap();
@@ -145,12 +143,8 @@ async fn typed_calls_hooks_and_extra_columns() {
 	let err = api.sign_up_email(SignUpEmail::new("Blocked", "blocked@example.com", "password1234")).await.unwrap_err();
 	assert_eq!(err.error_code(), Some(codes::FAILED_TO_CREATE_USER), "{err}");
 
-
 	// A client can't set a server-only column: it keeps its default.
-	let eve = api
-		.sign_up_email(SignUpEmail::new("Eve", "eve@example.com", "password1234").extra(json!({ "role": "admin" })))
-		.await
-		.unwrap();
+	let eve = api.sign_up_email(SignUpEmail::new("Eve", "eve@example.com", "password1234").extra(json!({ "role": "admin" }))).await.unwrap();
 	assert_eq!(eve.user.extra.role, "member");
 
 	// Errors carry their code.
@@ -217,7 +211,13 @@ async fn calls_in_a_transaction_roll_back_together() {
 	auth.api().sign_in_email(SignInEmail::new("tx@example.com", "password1234")).await.unwrap();
 }
 
-async fn send(svc: &mut better_auth::service::AuthService<App>, method: &str, uri: &str, cookie: Option<&str>, body: Option<serde_json::Value>) -> http::Response<Full<Bytes>> {
+async fn send(
+	svc: &mut better_auth::service::AuthService<App>,
+	method: &str,
+	uri: &str,
+	cookie: Option<&str>,
+	body: Option<serde_json::Value>,
+) -> http::Response<Full<Bytes>> {
 	let mut req = http::Request::builder().method(method).uri(uri).header("origin", BASE).header("host", "localhost:3000");
 	if let Some(c) = cookie {
 		req = req.header("cookie", c);
@@ -241,15 +241,17 @@ async fn the_tower_service_serves_the_wire_protocol() {
 	let auth = server(Default::default()).await;
 	let mut svc = auth.service();
 
-	let res = send(&mut svc, "POST", "/api/auth/sign-up/email", None, Some(json!({ "email": "web@example.com", "password": "password1234", "name": "Web" }))).await;
+	let res = send(
+		&mut svc,
+		"POST",
+		"/api/auth/sign-up/email",
+		None,
+		Some(json!({ "email": "web@example.com", "password": "password1234", "name": "Web" })),
+	)
+	.await;
 	assert_eq!(res.status(), 200);
-	let cookie = res
-		.headers()
-		.get_all("set-cookie")
-		.iter()
-		.map(|v| v.to_str().unwrap().split(';').next().unwrap().to_string())
-		.collect::<Vec<_>>()
-		.join("; ");
+	let cookie =
+		res.headers().get_all("set-cookie").iter().map(|v| v.to_str().unwrap().split(';').next().unwrap().to_string()).collect::<Vec<_>>().join("; ");
 	assert!(cookie.contains("better-auth.session_token="), "{cookie}");
 
 	let res = send(&mut svc, "GET", "/get-session", Some(&cookie), None).await;
@@ -262,6 +264,7 @@ async fn the_tower_service_serves_the_wire_protocol() {
 	assert_eq!(res.status(), 404);
 
 	let mut small = auth.service().body_limit(16);
-	let res = send(&mut small, "POST", "/api/auth/sign-in/email", None, Some(json!({ "email": "web@example.com", "password": "password1234" }))).await;
+	let res =
+		send(&mut small, "POST", "/api/auth/sign-in/email", None, Some(json!({ "email": "web@example.com", "password": "password1234" }))).await;
 	assert_eq!(res.status(), 413);
 }

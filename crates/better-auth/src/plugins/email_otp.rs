@@ -180,7 +180,11 @@ impl EmailOtp {
 		};
 		let options: Options = serde_json::from_value(plain).unwrap_or_default();
 		let store = match custom_store {
-			Some(s) => match (s.get("hash").and_then(|f| p.callback(f)), s.get("encrypt").and_then(|f| p.callback(f)), s.get("decrypt").and_then(|f| p.callback(f))) {
+			Some(s) => match (
+				s.get("hash").and_then(|f| p.callback(f)),
+				s.get("encrypt").and_then(|f| p.callback(f)),
+				s.get("decrypt").and_then(|f| p.callback(f)),
+			) {
 				(Some(hash), _, _) => Store::Hash(hash),
 				(None, Some(encrypt), Some(decrypt)) => Store::Crypt { encrypt, decrypt },
 				_ => Store::Builtin(StoreOtp::Plain),
@@ -189,7 +193,13 @@ impl EmailOtp {
 		};
 		let callback = |k: &str| raw.get(k).and_then(|f| p.callback(f));
 		let overrides_email_verification = raw.get("overrideDefaultEmailVerification").is_some_and(crate::db::schema::truthy);
-		EmailOtp(Arc::new(Config { send: callback("sendVerificationOTP"), generate: callback("generateOTP"), store, options, overrides_email_verification }))
+		EmailOtp(Arc::new(Config {
+			send: callback("sendVerificationOTP"),
+			generate: callback("generateOTP"),
+			store,
+			options,
+			overrides_email_verification,
+		}))
 	}
 }
 
@@ -554,7 +564,9 @@ impl Plugin for EmailOtp {
 			Endpoint {
 				operation_id: Some("requestPasswordResetWithEmailOTP"),
 				body: Some(email_body),
-				..Endpoint::new("requestPasswordResetEmailOTP", "/email-otp/request-password-reset", &["POST"], |ctx| boxed(request_password_reset(ctx)))
+				..Endpoint::new("requestPasswordResetEmailOTP", "/email-otp/request-password-reset", &["POST"], |ctx| {
+					boxed(request_password_reset(ctx))
+				})
 			},
 			Endpoint {
 				operation_id: Some("forgetPasswordWithEmailOTP"),

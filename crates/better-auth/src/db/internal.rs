@@ -17,9 +17,9 @@ use super::schema::{Schema, truthy};
 use super::secondary::SecondaryStorage;
 use super::{Direction, FindMany, Operator, Record, Scope, SortBy, Where, str_field};
 use crate::error::{ApiError, Error, Result};
+use crate::hooks::RawHooks;
 use crate::id::{IdGenerator, generate_id};
 use crate::logger::Logger;
-use crate::hooks::RawHooks;
 use crate::options::{Options, StoreIdentifier};
 use crate::runtime::{self, BoxFuture, boxed};
 use crate::time;
@@ -154,11 +154,7 @@ impl InternalAdapter {
 
 	async fn active_sessions(&self, user_id: &str) -> Result<Vec<ActiveSession>> {
 		let Some(store) = &self.0.secondary else { return Ok(vec![]) };
-		Ok(store
-			.get(&format!("active-sessions-{user_id}"))
-			.await?
-			.and_then(|s| parse_json(&s))
-			.unwrap_or_default())
+		Ok(store.get(&format!("active-sessions-{user_id}")).await?.and_then(|s| parse_json(&s)).unwrap_or_default())
 	}
 
 	async fn set_active_sessions(&self, user_id: &str, mut refs: Vec<ActiveSession>, now: i64) -> Result<()> {
@@ -166,11 +162,7 @@ impl InternalAdapter {
 		refs.sort_by_key(|r| r.expires_at);
 		let ttl = ttl_seconds(refs.last().map(|r| r.expires_at).unwrap_or(0), now);
 		let key = format!("active-sessions-{user_id}");
-		if ttl > 0 {
-			store.set(&key, &serde_json::to_string(&refs)?, Some(ttl)).await
-		} else {
-			store.delete(&key).await
-		}
+		if ttl > 0 { store.set(&key, &serde_json::to_string(&refs)?, Some(ttl)).await } else { store.delete(&key).await }
 	}
 
 	fn revoked_before_ttl(&self) -> i64 {
@@ -221,21 +213,11 @@ impl InternalAdapter {
 			store.delete(token).await?;
 		}
 		let now = runtime::now_ms();
-		let remaining = self
-			.active_sessions(user_id)
-			.await?
-			.into_iter()
-			.filter(|s| s.expires_at > now && !deleted.contains(&s.token))
-			.collect();
+		let remaining = self.active_sessions(user_id).await?.into_iter().filter(|s| s.expires_at > now && !deleted.contains(&s.token)).collect();
 		self.set_active_sessions(user_id, remaining, now).await
 	}
 
-	async fn queue_cached_user_session_deletion(
-		&self,
-		scope: &Scope,
-		user_id: &str,
-		refs: Option<Vec<ActiveSession>>,
-	) -> Result<()> {
+	async fn queue_cached_user_session_deletion(&self, scope: &Scope, user_id: &str, refs: Option<Vec<ActiveSession>>) -> Result<()> {
 		if self.0.secondary.is_none() {
 			return Ok(());
 		}
@@ -268,9 +250,7 @@ impl InternalAdapter {
 			let Some(parsed) = parse_json::<Value>(&cached) else { continue };
 			let Some(session) = parsed.get("session").cloned() else { continue };
 			let expires = session.get("expiresAt").and_then(time::to_ms).unwrap_or(0);
-			store
-				.set(&s.token, &json!({ "session": session, "user": user }).to_string(), Some(ttl_seconds(expires, now)))
-				.await?;
+			store.set(&s.token, &json!({ "session": session, "user": user }).to_string(), Some(ttl_seconds(expires, now))).await?;
 		}
 		Ok(())
 	}
@@ -347,12 +327,7 @@ impl InternalAdapter {
 			crate::validate::assert_valid_source(&source)?;
 			if !scope.has_endpoint() {
 				self.0.logger.error("Unable to run validateUserInfo: missing endpoint context");
-				return Err(ApiError::coded(
-					"FORBIDDEN",
-					"validation_context_missing",
-					"User validation requires an endpoint context",
-				)
-				.into());
+				return Err(ApiError::coded("FORBIDDEN", "validation_context_missing", "User validation requires an endpoint context").into());
 			}
 			crate::validate::assert_valid_user_info(&*self.0.app_hooks, scope, &data, &source).await?;
 		}
@@ -379,10 +354,7 @@ impl InternalAdapter {
 		sort_by: Option<SortBy>,
 		r#where: Vec<Where>,
 	) -> Result<Vec<Record>> {
-		scope
-			.adapter()
-			.find_many(FindMany { model: "user".into(), r#where, limit, offset, sort_by, join: None })
-			.await
+		scope.adapter().find_many(FindMany { model: "user".into(), r#where, limit, offset, sort_by, join: None }).await
 	}
 
 	pub async fn count_total_users(&self, scope: &Scope, r#where: Vec<Where>) -> Result<i64> {
@@ -408,10 +380,7 @@ impl InternalAdapter {
 		if include_accounts {
 			join.insert("account".into(), json!(true));
 		}
-		let found = scope
-			.adapter()
-			.find_one("user", &[Where::eq("email", email.to_lowercase())], Some(&join))
-			.await?;
+		let found = scope.adapter().find_one("user", &[Where::eq("email", email.to_lowercase())], Some(&join)).await?;
 		let Some(mut user) = found else { return Ok(None) };
 		let normalize = |s: &str| {
 			use unicode_normalization::UnicodeNormalization;
@@ -443,10 +412,7 @@ impl InternalAdapter {
 
 	pub async fn update_user_by_email(&self, scope: &Scope, email: &str, mut data: Record) -> Result<Option<Record>> {
 		lowercase_email(&mut data);
-		let user = self
-			.0
-			.update_with_hooks(scope, data, vec![Where::eq("email", email.to_lowercase())], "user", None)
-			.await?;
+		let user = self.0.update_with_hooks(scope, data, vec![Where::eq("email", email.to_lowercase())], "user", None).await?;
 		self.queue_refresh(scope, user.clone()).await?;
 		Ok(user)
 	}
@@ -474,11 +440,7 @@ impl InternalAdapter {
 			.update_many_with_hooks(
 				scope,
 				data,
-				vec![
-					Where::eq("userId", user_id),
-					Where::eq("providerId", "credential"),
-					Where::eq("accountId", user_id),
-				],
+				vec![Where::eq("userId", user_id), Where::eq("providerId", "credential"), Where::eq("accountId", user_id)],
 				"account",
 			)
 			.await?;
@@ -486,24 +448,13 @@ impl InternalAdapter {
 	}
 
 	pub async fn find_accounts(&self, scope: &Scope, user_id: &str) -> Result<Vec<Record>> {
-		scope
-			.adapter()
-			.find_many(FindMany { model: "account".into(), r#where: vec![Where::eq("userId", user_id)], ..Default::default() })
-			.await
+		scope.adapter().find_many(FindMany { model: "account".into(), r#where: vec![Where::eq("userId", user_id)], ..Default::default() }).await
 	}
 
 	pub async fn find_credential_account(&self, scope: &Scope, user_id: &str) -> Result<Option<Record>> {
 		scope
 			.adapter()
-			.find_one(
-				"account",
-				&[
-					Where::eq("userId", user_id),
-					Where::eq("providerId", "credential"),
-					Where::eq("accountId", user_id),
-				],
-				None,
-			)
+			.find_one("account", &[Where::eq("userId", user_id), Where::eq("providerId", "credential"), Where::eq("accountId", user_id)], None)
 			.await
 	}
 
@@ -530,12 +481,7 @@ impl InternalAdapter {
 		Ok(first(rows))
 	}
 
-	pub async fn find_account_owner_by_key(
-		&self,
-		scope: &Scope,
-		provider_id: &str,
-		account_id: &str,
-	) -> Result<Option<AccountOwner>> {
+	pub async fn find_account_owner_by_key(&self, scope: &Scope, provider_id: &str, account_id: &str) -> Result<Option<AccountOwner>> {
 		let mut join = super::Join::new();
 		join.insert("user".into(), json!(true));
 		let rows = scope
@@ -604,11 +550,7 @@ impl InternalAdapter {
 		}
 		let ip = headers.as_ref().and_then(|h| crate::ip::get_ip(h, &self.0.options)).unwrap_or_default();
 		data.insert("ipAddress".into(), json!(ip));
-		let ua = headers
-			.as_ref()
-			.and_then(|h| h.get("user-agent"))
-			.and_then(|v| v.to_str().ok())
-			.unwrap_or_default();
+		let ua = headers.as_ref().and_then(|h| h.get("user-agent")).and_then(|v| v.to_str().ok()).unwrap_or_default();
 		data.insert("userAgent".into(), json!(ua));
 		data.extend(rest.clone());
 		let expires_in = if dont_remember { 60 * 60 * 24 } else { self.session_expiration() };
@@ -644,9 +586,7 @@ impl InternalAdapter {
 						scope2
 							.after_commit(move || {
 								boxed(async move {
-									if let Err(e) =
-										this2.mirror_session(&scope3, &user_id, &token, expires_ms, &created_at, s2).await
-									{
+									if let Err(e) = this2.mirror_session(&scope3, &user_id, &token, expires_ms, &created_at, s2).await {
 										this2.0.logger.error_with("Failed to mirror committed session to secondary storage", e);
 									}
 									Ok(())
@@ -664,23 +604,11 @@ impl InternalAdapter {
 		self.0.create_with_hooks(scope, data, "session", custom).await
 	}
 
-	async fn mirror_session(
-		&self,
-		scope: &Scope,
-		user_id: &str,
-		token: &str,
-		expires_ms: i64,
-		created_at: &str,
-		session: Record,
-	) -> Result<()> {
+	async fn mirror_session(&self, scope: &Scope, user_id: &str, token: &str, expires_ms: i64, created_at: &str, session: Record) -> Result<()> {
 		let Some(store) = &self.0.secondary else { return Ok(()) };
 		let now = runtime::now_ms();
-		let mut list: Vec<ActiveSession> = self
-			.active_sessions(user_id)
-			.await?
-			.into_iter()
-			.filter(|s| s.expires_at > now && s.token != token)
-			.collect();
+		let mut list: Vec<ActiveSession> =
+			self.active_sessions(user_id).await?.into_iter().filter(|s| s.expires_at > now && s.token != token).collect();
 		list.push(ActiveSession { token: token.into(), expires_at: expires_ms });
 		self.set_active_sessions(user_id, list, now).await?;
 		let user = scope.adapter().find_one("user", &[Where::eq("id", user_id)], None).await?;
@@ -702,8 +630,7 @@ impl InternalAdapter {
 			}
 			if let Some(cached) = cached {
 				let Some(parsed) = parse_json::<Value>(&cached) else { return Ok(None) };
-				let (Some(Value::Object(mut session)), Some(Value::Object(mut user))) =
-					(parsed.get("session").cloned(), parsed.get("user").cloned())
+				let (Some(Value::Object(mut session)), Some(Value::Object(mut user))) = (parsed.get("session").cloned(), parsed.get("user").cloned())
 				else {
 					return Ok(None);
 				};
@@ -712,10 +639,7 @@ impl InternalAdapter {
 				}
 				hydrate_dates(&mut session, &["expiresAt", "createdAt", "updatedAt"]);
 				hydrate_dates(&mut user, &["createdAt", "updatedAt"]);
-				return Ok(Some(SessionWithUser {
-					session: self.parse_session_output(&session),
-					user: self.parse_user_output(&user),
-				}));
+				return Ok(Some(SessionWithUser { session: self.parse_session_output(&session), user: self.parse_user_output(&user) }));
 			}
 		}
 		let mut join = super::Join::new();
@@ -723,10 +647,7 @@ impl InternalAdapter {
 		let found = scope.adapter().find_one("session", &[Where::eq("token", token)], Some(&join)).await?;
 		let Some(mut session) = found else { return Ok(None) };
 		let Some(Value::Object(user)) = crate::db::take(&mut session, "user") else { return Ok(None) };
-		Ok(Some(SessionWithUser {
-			session: self.parse_session_output(&session),
-			user: self.parse_user_output(&user),
-		}))
+		Ok(Some(SessionWithUser { session: self.parse_session_output(&session), user: self.parse_user_output(&user) }))
 	}
 
 	pub async fn find_sessions(&self, scope: &Scope, tokens: &[String], only_active: bool) -> Result<Vec<SessionWithUser>> {
@@ -773,13 +694,7 @@ impl InternalAdapter {
 			join.insert("user".into(), json!(true));
 			let rows = scope
 				.adapter()
-				.find_many(FindMany {
-					model: "session".into(),
-					limit: Some(db_tokens.len() as i64),
-					r#where,
-					join: Some(join),
-					..Default::default()
-				})
+				.find_many(FindMany { model: "session".into(), limit: Some(db_tokens.len() as i64), r#where, join: Some(join), ..Default::default() })
 				.await?;
 			for mut session in rows {
 				if let Some(Value::Object(user)) = crate::db::take(&mut session, "user") {
@@ -842,9 +757,7 @@ impl InternalAdapter {
 						let Some(Value::Object(prev)) = parsed.get("session").cloned() else { return Ok(None) };
 						let mut merged = prev.clone();
 						merged.extend(data.clone());
-						let pick = |k: &str| {
-							data.get(k).and_then(time::normalize).or_else(|| prev.get(k).and_then(time::normalize))
-						};
+						let pick = |k: &str| data.get(k).and_then(time::normalize).or_else(|| prev.get(k).and_then(time::normalize));
 						if let Some(v) = pick("expiresAt") {
 							merged.insert("expiresAt".into(), json!(v));
 						}
@@ -859,16 +772,10 @@ impl InternalAdapter {
 						let expires = date_ms(&updated, "expiresAt").unwrap_or(0);
 						let ttl = ttl_seconds(expires, now);
 						if ttl > 0 {
-							store
-								.set(&token, &json!({ "session": updated, "user": parsed["user"] }).to_string(), Some(ttl))
-								.await?;
+							store.set(&token, &json!({ "session": updated, "user": parsed["user"] }).to_string(), Some(ttl)).await?;
 							let user_id = str_field(&updated, "userId").unwrap_or_default().to_string();
-							let mut list: Vec<ActiveSession> = this
-								.active_sessions(&user_id)
-								.await?
-								.into_iter()
-								.filter(|s| s.token != token && s.expires_at > now)
-								.collect();
+							let mut list: Vec<ActiveSession> =
+								this.active_sessions(&user_id).await?.into_iter().filter(|s| s.token != token && s.expires_at > now).collect();
 							list.push(ActiveSession { token: token.clone(), expires_at: expires });
 							this.set_active_sessions(&user_id, list, now).await?;
 						}
@@ -894,12 +801,7 @@ impl InternalAdapter {
 				let user_id = session.get("userId").and_then(Value::as_str).unwrap_or_default().to_string();
 				if store.get(&format!("active-sessions-{user_id}")).await?.is_some() {
 					let now = runtime::now_ms();
-					let list = self
-						.active_sessions(&user_id)
-						.await?
-						.into_iter()
-						.filter(|s| s.expires_at > now && s.token != token)
-						.collect();
+					let list = self.active_sessions(&user_id).await?.into_iter().filter(|s| s.expires_at > now && s.token != token).collect();
 					self.set_active_sessions(&user_id, list, now).await?;
 				} else {
 					self.0.logger.error("Active sessions list not found in secondary storage");
@@ -976,9 +878,7 @@ impl InternalAdapter {
 				return self.end_preserved_sessions(scope, vec![Where::op("token", Operator::In, json!(tokens))], None).await;
 			}
 		}
-		self.0
-			.delete_many_with_hooks(scope, vec![Where::op("token", Operator::In, json!(tokens))], "session", None)
-			.await?;
+		self.0.delete_many_with_hooks(scope, vec![Where::op("token", Operator::In, json!(tokens))], "session", None).await?;
 		Ok(())
 	}
 
@@ -1062,10 +962,7 @@ impl InternalAdapter {
 			if let Some(v) = store.get(&format!("verification:{stored}")).await?.and_then(|s| parse_json::<Record>(&s)) {
 				return Ok(Some(v));
 			}
-			if hashed
-				&& let Some(v) =
-					store.get(&format!("verification:{identifier}")).await?.and_then(|s| parse_json::<Record>(&s))
-			{
+			if hashed && let Some(v) = store.get(&format!("verification:{identifier}")).await?.and_then(|s| parse_json::<Record>(&s)) {
 				return Ok(Some(v));
 			}
 			if !self.0.options.verification.store_in_database {
@@ -1098,12 +995,7 @@ impl InternalAdapter {
 		if now >= self.0.next_cleanup_at.load(Ordering::SeqCst) {
 			self.0.next_cleanup_at.store(now + VERIFICATION_CLEANUP_INTERVAL_MS, Ordering::SeqCst);
 			self.0
-				.delete_many_with_hooks(
-					scope,
-					vec![Where::op("expiresAt", Operator::Lt, time::iso(runtime::from_ms(now)))],
-					"verification",
-					None,
-				)
+				.delete_many_with_hooks(scope, vec![Where::op("expiresAt", Operator::Lt, time::iso(runtime::from_ms(now)))], "verification", None)
 				.await?;
 		} else if let Some(f) = &found
 			&& date_ms(f, "expiresAt").is_some_and(|e| e < now)
@@ -1111,10 +1003,7 @@ impl InternalAdapter {
 			self.0
 				.delete_many_with_hooks(
 					scope,
-					vec![
-						Where::eq("identifier", f["identifier"].clone()),
-						Where::op("expiresAt", Operator::Lt, time::iso(runtime::from_ms(now))),
-					],
+					vec![Where::eq("identifier", f["identifier"].clone()), Where::op("expiresAt", Operator::Lt, time::iso(runtime::from_ms(now)))],
 					"verification",
 					None,
 				)
@@ -1221,8 +1110,7 @@ impl InternalAdapter {
 	pub async fn update_verification_by_identifier(&self, scope: &Scope, identifier: &str, data: Record) -> Result<Option<Record>> {
 		let (_, stored) = self.stored_identifier(identifier).await?;
 		if let Some(store) = &self.0.secondary
-			&& let Some(mut parsed) =
-				store.get(&format!("verification:{stored}")).await?.and_then(|s| parse_json::<Record>(&s))
+			&& let Some(mut parsed) = store.get(&format!("verification:{stored}")).await?.and_then(|s| parse_json::<Record>(&s))
 		{
 			parsed.extend(data.clone());
 			let ttl = ttl_seconds(date_ms(&parsed, "expiresAt").unwrap_or(0), runtime::now_ms());
@@ -1251,13 +1139,9 @@ fn lowercase_email(data: &mut Record) {
 /// `getStorageOption`: the storage mode that applies to `identifier`.
 fn storage_option<'a>(identifier: &str, config: Option<&'a StoreIdentifier>) -> Option<&'a StoreIdentifier> {
 	match config? {
-		StoreIdentifier::PerPrefix { default, overrides } => Some(
-			overrides
-				.iter()
-				.find(|(prefix, _)| identifier.starts_with(prefix.as_str()))
-				.map(|(_, o)| o)
-				.unwrap_or(default),
-		),
+		StoreIdentifier::PerPrefix { default, overrides } => {
+			Some(overrides.iter().find(|(prefix, _)| identifier.starts_with(prefix.as_str())).map(|(_, o)| o).unwrap_or(default))
+		}
 		other => Some(other),
 	}
 }

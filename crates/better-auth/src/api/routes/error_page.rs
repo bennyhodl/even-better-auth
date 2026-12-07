@@ -26,11 +26,10 @@ pub fn sanitize(input: &str) -> String {
 				|| rest.strip_prefix("#x").is_some_and(|r| {
 					let n = r.bytes().take_while(u8::is_ascii_hexdigit).count();
 					n > 0 && r.as_bytes().get(n) == Some(&b';')
-				})
-				|| rest.strip_prefix('#').is_some_and(|r| {
-					let n = r.bytes().take_while(u8::is_ascii_digit).count();
-					n > 0 && r.as_bytes().get(n) == Some(&b';')
-				});
+				}) || rest.strip_prefix('#').is_some_and(|r| {
+				let n = r.bytes().take_while(u8::is_ascii_digit).count();
+				n > 0 && r.as_bytes().get(n) == Some(&b';')
+			});
 			out.push_str(if entity { "&" } else { "&amp;" });
 			i += 1;
 			continue;
@@ -45,7 +44,8 @@ pub fn sanitize(input: &str) -> String {
 /// The page for `code` with an optional (sanitized) `description`.
 pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
 	let mut out = String::new();
-	out.push_str(r##"<!DOCTYPE html>
+	out.push_str(
+		r##"<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -56,12 +56,21 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
         box-sizing: border-box;
       }
       body {
-        font-family: "##);
-	out.push_str(pick(custom, "font", "defaultFamily", r#"-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"#));
-	out.push_str(r##";
-        background: "##);
+        font-family: "##,
+	);
+	out.push_str(pick(
+		custom,
+		"font",
+		"defaultFamily",
+		r#"-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"#,
+	));
+	out.push_str(
+		r##";
+        background: "##,
+	);
 	out.push_str(pick(custom, "colors", "background", r#"var(--background)"#));
-	out.push_str(r##";
+	out.push_str(
+		r##";
         color: var(--foreground);
         margin: 0;
       }
@@ -69,57 +78,85 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
       :host {
         --spacing: 0.25rem;
         --container-md: 28rem;
-        --text-sm: "##);
+        --text-sm: "##,
+	);
 	out.push_str(pick(custom, "size", "textSm", r#"0.875rem"#));
-	out.push_str(r##";
+	out.push_str(
+		r##";
         --text-sm--line-height: calc(1.25 / 0.875);
-        --text-2xl: "##);
+        --text-2xl: "##,
+	);
 	out.push_str(pick(custom, "size", "text2xl", r#"1.5rem"#));
-	out.push_str(r##";
+	out.push_str(
+		r##";
         --text-2xl--line-height: calc(2 / 1.5);
-        --text-4xl: "##);
+        --text-4xl: "##,
+	);
 	out.push_str(pick(custom, "size", "text4xl", r#"2.25rem"#));
-	out.push_str(r##";
+	out.push_str(
+		r##";
         --text-4xl--line-height: calc(2.5 / 2.25);
-        --text-6xl: "##);
+        --text-6xl: "##,
+	);
 	out.push_str(pick(custom, "size", "text6xl", r#"3rem"#));
-	out.push_str(r##";
+	out.push_str(
+		r##";
         --text-6xl--line-height: 1;
         --font-weight-medium: 500;
         --font-weight-semibold: 600;
         --font-weight-bold: 700;
         --default-transition-duration: 150ms;
         --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-        --radius: "##);
+        --radius: "##,
+	);
 	out.push_str(pick(custom, "size", "radiusSm", r#"0.625rem"#));
-	out.push_str(r##";
-        --default-mono-font-family: "##);
+	out.push_str(
+		r##";
+        --default-mono-font-family: "##,
+	);
 	out.push_str(pick(custom, "font", "monoFamily", r#"var(--font-geist-mono)"#));
-	out.push_str(r##";
-        --primary: "##);
+	out.push_str(
+		r##";
+        --primary: "##,
+	);
 	out.push_str(pick(custom, "colors", "primary", r#"black"#));
-	out.push_str(r##";
-        --primary-foreground: "##);
+	out.push_str(
+		r##";
+        --primary-foreground: "##,
+	);
 	out.push_str(pick(custom, "colors", "primaryForeground", r#"white"#));
-	out.push_str(r##";
-        --background: "##);
+	out.push_str(
+		r##";
+        --background: "##,
+	);
 	out.push_str(pick(custom, "colors", "background", r#"white"#));
-	out.push_str(r##";
-        --foreground: "##);
+	out.push_str(
+		r##";
+        --foreground: "##,
+	);
 	out.push_str(pick(custom, "colors", "foreground", r#"oklch(0.271 0 0)"#));
-	out.push_str(r##";
-        --border: "##);
+	out.push_str(
+		r##";
+        --border: "##,
+	);
 	out.push_str(pick(custom, "colors", "border", r#"oklch(0.89 0 0)"#));
-	out.push_str(r##";
-        --destructive: "##);
+	out.push_str(
+		r##";
+        --destructive: "##,
+	);
 	out.push_str(pick(custom, "colors", "destructive", r#"oklch(0.55 0.15 25.723)"#));
-	out.push_str(r##";
-        --muted-foreground: "##);
+	out.push_str(
+		r##";
+        --muted-foreground: "##,
+	);
 	out.push_str(pick(custom, "colors", "mutedForeground", r#"oklch(0.545 0 0)"#));
-	out.push_str(r##";
-        --corner-border: "##);
+	out.push_str(
+		r##";
+        --corner-border: "##,
+	);
 	out.push_str(pick(custom, "colors", "cornerBorder", r#"#404040"#));
-	out.push_str(r##";
+	out.push_str(
+		r##";
       }
 
       button, .btn {
@@ -138,30 +175,46 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
       @media (prefers-color-scheme: dark) {
         :root,
         :host {
-          --primary: "##);
+          --primary: "##,
+	);
 	out.push_str(pick(custom, "colors", "primary", r#"white"#));
-	out.push_str(r##";
-          --primary-foreground: "##);
+	out.push_str(
+		r##";
+          --primary-foreground: "##,
+	);
 	out.push_str(pick(custom, "colors", "primaryForeground", r#"black"#));
-	out.push_str(r##";
-          --background: "##);
+	out.push_str(
+		r##";
+          --background: "##,
+	);
 	out.push_str(pick(custom, "colors", "background", r#"oklch(0.15 0 0)"#));
-	out.push_str(r##";
-          --foreground: "##);
+	out.push_str(
+		r##";
+          --foreground: "##,
+	);
 	out.push_str(pick(custom, "colors", "foreground", r#"oklch(0.98 0 0)"#));
-	out.push_str(r##";
-          --border: "##);
+	out.push_str(
+		r##";
+          --border: "##,
+	);
 	out.push_str(pick(custom, "colors", "border", r#"oklch(0.27 0 0)"#));
-	out.push_str(r##";
-          --destructive: "##);
+	out.push_str(
+		r##";
+          --destructive: "##,
+	);
 	out.push_str(pick(custom, "colors", "destructive", r#"oklch(0.65 0.15 25.723)"#));
-	out.push_str(r##";
-          --muted-foreground: "##);
+	out.push_str(
+		r##";
+          --muted-foreground: "##,
+	);
 	out.push_str(pick(custom, "colors", "mutedForeground", r#"oklch(0.65 0 0)"#));
-	out.push_str(r##";
-          --corner-border: "##);
+	out.push_str(
+		r##";
+          --corner-border: "##,
+	);
 	out.push_str(pick(custom, "colors", "cornerBorder", r#"#a0a0a0"#));
-	out.push_str(r##";
+	out.push_str(
+		r##";
         }
       }
       @media (max-width: 640px) {
@@ -193,19 +246,25 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
             padding: 1rem;
         "
         >
-"##);
+"##,
+	);
 	if !flag(custom, "disableBackgroundGrid") {
-	out.push_str(r##"
+		out.push_str(
+			r##"
       <div
         style="
           position: absolute;
           inset: 0;
-          background-image: linear-gradient(to right, "##);
-	out.push_str(pick(custom, "colors", "gridColor", r#"var(--border)"#));
-	out.push_str(r##" 1px, transparent 1px),
-            linear-gradient(to bottom, "##);
-	out.push_str(pick(custom, "colors", "gridColor", r#"var(--border)"#));
-	out.push_str(r##" 1px, transparent 1px);
+          background-image: linear-gradient(to right, "##,
+		);
+		out.push_str(pick(custom, "colors", "gridColor", r#"var(--border)"#));
+		out.push_str(
+			r##" 1px, transparent 1px),
+            linear-gradient(to bottom, "##,
+		);
+		out.push_str(pick(custom, "colors", "gridColor", r#"var(--border)"#));
+		out.push_str(
+			r##" 1px, transparent 1px);
           background-size: 40px 40px;
           opacity: 0.6;
           pointer-events: none;
@@ -220,34 +279,42 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
           display: flex;
           align-items: center;
           justify-content: center;
-          background: "##);
-	out.push_str(pick(custom, "colors", "background", r#"var(--background)"#));
-	out.push_str(r##";
+          background: "##,
+		);
+		out.push_str(pick(custom, "colors", "background", r#"var(--background)"#));
+		out.push_str(
+			r##";
           mask-image: radial-gradient(ellipse at center, transparent 20%, black);
           -webkit-mask-image: radial-gradient(ellipse at center, transparent 20%, black);
           pointer-events: none;
         "
       ></div>
-"##);
+"##,
+		);
 	}
-	out.push_str(r##"
+	out.push_str(
+		r##"
 
 <div
   style="
     position: relative;
     z-index: 10;
     border: 2px solid var(--border);
-    background: "##);
+    background: "##,
+	);
 	out.push_str(pick(custom, "colors", "cardBackground", r#"var(--background)"#));
-	out.push_str(r##";
+	out.push_str(
+		r##";
     padding: 1.5rem;
     max-width: 42rem;
     width: 100%;
   "
 >
-    "##);
+    "##,
+	);
 	if !flag(custom, "disableCornerDecorations") {
-	out.push_str(r##"
+		out.push_str(
+			r##"
         <!-- Corner decorations -->
         <div
           style="
@@ -293,18 +360,22 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
             border-bottom: 4px solid var(--corner-border);
             border-right: 4px solid var(--corner-border);
           "
-        ></div>"##);
+        ></div>"##,
+		);
 	}
-	out.push_str(r##"
+	out.push_str(
+		r##"
 
         <div style="text-align: center; margin-bottom: 1.5rem;">
           <div style="margin-bottom: 1.5rem;">
             <div
               style="
                 display: inline-block;
-                border: 2px solid "##);
+                border: 2px solid "##,
+	);
 	out.push_str(if flag(custom, "disableTitleBorder") { "transparent" } else { pick(custom, "colors", "titleBorder", "var(--destructive)") });
-	out.push_str(r##";
+	out.push_str(
+		r##";
                 padding: 0.375rem 1rem;
               "
             >
@@ -312,9 +383,11 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
                 style="
                   font-size: var(--text-6xl);
                   font-weight: var(--font-weight-semibold);
-                  color: "##);
+                  color: "##,
+	);
 	out.push_str(pick(custom, "colors", "titleColor", r#"var(--foreground)"#));
-	out.push_str(r##";
+	out.push_str(
+		r##";
                   letter-spacing: -0.02em;
                   margin: 0;
                 "
@@ -374,9 +447,11 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
                 word-break: break-all;
                 "
             >
-                "##);
+                "##,
+	);
 	out.push_str(&sanitize(code));
-	out.push_str(r##"
+	out.push_str(
+		r##"
             </span>
             </div>
 
@@ -390,7 +465,8 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
               text-wrap: pretty;
             "
           >
-            "##);
+            "##,
+	);
 	match description {
 		Some(d) => out.push_str(d),
 		None => {
@@ -398,7 +474,8 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
 			out.push_str(&format!(r#"<a href='https://better-auth.com/docs/reference/errors/{}' target='_blank' rel="noopener noreferrer" style='color: var(--foreground); text-decoration: underline;'>more information about the error</a>."#, encode_uri_component(code)));
 		}
 	}
-	out.push_str(r##"
+	out.push_str(
+		r##"
           </p>
         </div>
 
@@ -432,11 +509,13 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
             </div>
           </a>
           <a
-            href="https://better-auth.com/docs/reference/errors/"##);
+            href="https://better-auth.com/docs/reference/errors/"##,
+	);
 	out.push_str(&encode_uri_component(code));
 	out.push_str(r##"?askai="##);
 	out.push_str(&encode_uri_component(&format!("What does the error code {code} mean?")));
-	out.push_str(r##""
+	out.push_str(
+		r##""
             target="_blank"
             rel="noopener noreferrer"
             style="
@@ -461,6 +540,7 @@ pub fn render(custom: &Value, code: &str, description: Option<&str>) -> String {
       </div>
     </div>
   </body>
-</html>"##);
+</html>"##,
+	);
 	out
 }

@@ -54,7 +54,15 @@ impl FetchRequest {
 		FetchRequest { method: "GET".into(), url: url.into(), query: vec![], headers: vec![], body: None, refuse_redirects: true, plain_fetch: false }
 	}
 	pub fn post(url: impl Into<String>, body: Body) -> Self {
-		FetchRequest { method: "POST".into(), url: url.into(), query: vec![], headers: vec![], body: Some(body), refuse_redirects: true, plain_fetch: false }
+		FetchRequest {
+			method: "POST".into(),
+			url: url.into(),
+			query: vec![],
+			headers: vec![],
+			body: Some(body),
+			refuse_redirects: true,
+			plain_fetch: false,
+		}
 	}
 	pub fn header(mut self, k: &str, v: impl Into<String>) -> Self {
 		let k = k.to_lowercase();

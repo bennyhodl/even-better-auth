@@ -40,7 +40,6 @@ fn rate_limit_rules(p: &PluginOptions) -> Vec<(Callback, super::RateLimitRule)> 
 		.collect()
 }
 
-
 const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "*"];
 
 fn methods(v: &Value) -> Vec<&'static str> {
@@ -65,11 +64,7 @@ pub fn endpoint(p: &PluginOptions, key: &str, v: &Value) -> Option<Endpoint> {
 		handler,
 		body: opts.get("body").and_then(callback),
 		query: opts.get("query").and_then(callback),
-		uses: opts
-			.get("use")
-			.and_then(Value::as_array)
-			.map(|a| a.iter().filter_map(|u| u.as_str().map(String::from)).collect())
-			.unwrap_or_default(),
+		uses: opts.get("use").and_then(Value::as_array).map(|a| a.iter().filter_map(|u| u.as_str().map(String::from)).collect()).unwrap_or_default(),
 	};
 	let mut endpoint = Endpoint::new("", "", &[], external::handler);
 	endpoint.key = Cow::Owned(key.to_string());
@@ -82,8 +77,7 @@ pub fn endpoint(p: &PluginOptions, key: &str, v: &Value) -> Option<Endpoint> {
 	endpoint.clone_request = flag(&opts, "cloneRequest");
 	endpoint.no_store = flag(&meta, "noStore");
 	if let Some(types) = meta.get("allowedMediaTypes").and_then(Value::as_array) {
-		let list: Vec<&'static str> =
-			types.iter().filter_map(|t| t.as_str()).map(|t| &*Box::leak(t.to_string().into_boxed_str())).collect();
+		let list: Vec<&'static str> = types.iter().filter_map(|t| t.as_str()).map(|t| &*Box::leak(t.to_string().into_boxed_str())).collect();
 		endpoint.allowed_media_types = Some(Box::leak(list.into_boxed_slice()));
 	}
 	endpoint.external = Some(Arc::new(ext));
@@ -102,21 +96,15 @@ pub fn hook(matcher: Matcher, handler: Callback) -> Hook {
 		matcher,
 		handler: Arc::new(move |ctx| {
 			let handler = handler.clone();
-			boxed(async move {
-				Ok(external::run_hook(ctx, &handler).await?.map(Ok))
-			})
+			boxed(async move { Ok(external::run_hook(ctx, &handler).await?.map(Ok)) })
 		}),
 	}
 }
 
 impl ExternalPlugin {
 	pub fn from_options(p: &PluginOptions) -> Option<ExternalPlugin> {
-		let endpoints: Vec<Endpoint> = p
-			.rest
-			.get("endpoints")
-			.and_then(Value::as_object)
-			.map(|m| m.iter().filter_map(|(k, v)| endpoint(p, k, v)).collect())
-			.unwrap_or_default();
+		let endpoints: Vec<Endpoint> =
+			p.rest.get("endpoints").and_then(Value::as_object).map(|m| m.iter().filter_map(|(k, v)| endpoint(p, k, v)).collect()).unwrap_or_default();
 		let hooks = |k: &str| -> Vec<Hook> {
 			p.rest
 				.get("hooks")
@@ -195,7 +183,11 @@ impl Plugin for ExternalPlugin {
 	fn id(&self) -> &str {
 		&self.id
 	}
-	async fn on_request(&self, _auth: &crate::context::AuthContext, req: &crate::api::router::HttpRequest) -> crate::error::Result<Option<super::OnRequest>> {
+	async fn on_request(
+		&self,
+		_auth: &crate::context::AuthContext,
+		req: &crate::api::router::HttpRequest,
+	) -> crate::error::Result<Option<super::OnRequest>> {
 		let Some(f) = &self.on_request else { return Ok(None) };
 		let view = serde_json::json!({ "url": req.url, "method": req.method, "headers": crate::api::ctx_headers_json(&req.headers), "body": String::from_utf8_lossy(&req.body) });
 		let out = f.call(vec![view]).await?;

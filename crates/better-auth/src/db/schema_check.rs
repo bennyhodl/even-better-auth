@@ -12,11 +12,19 @@ use crate::error::Error;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SchemaFinding {
-	MissingTable { table: String },
-	MissingColumn { table: String, column: String },
+	MissingTable {
+		table: String,
+	},
+	MissingColumn {
+		table: String,
+		column: String,
+	},
 	/// A `NOT NULL` column without a default that better-auth never writes,
 	/// so every insert into the table fails.
-	UnexpectedRequiredColumn { table: String, column: String },
+	UnexpectedRequiredColumn {
+		table: String,
+		column: String,
+	},
 }
 
 impl SchemaFinding {

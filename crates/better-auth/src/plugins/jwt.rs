@@ -383,7 +383,10 @@ pub async fn resolve_signing_key(keys: &Keys<'_>, overrides: &KeyOverrides) -> R
 				// The newest key was minted for a pinned algorithm: don't
 				// sign default tokens with it.
 				let minted_for_pinning = options.get_jwks.is_none()
-					&& latest.as_ref().and_then(|k| k.alg.as_ref()).is_some_and(|a| a != &primary && options.jwks.key_pair_configs.iter().any(|c| &c.alg == a));
+					&& latest
+						.as_ref()
+						.and_then(|k| k.alg.as_ref())
+						.is_some_and(|a| a != &primary && options.jwks.key_pair_configs.iter().any(|c| &c.alg == a));
 				if minted_for_pinning { None } else { latest }
 			}
 		}
@@ -449,11 +452,8 @@ pub async fn sign_jwt(keys: &Keys<'_>, request: SignRequest) -> Result<String> {
 	let default_exp = to_exp(options.jwt.expiration_time.as_ref().unwrap_or(&json!("15m")), iat.unwrap_or(now))?;
 	let exp = payload.get("exp").cloned().filter(|v| !v.is_null()).unwrap_or(json!(default_exp));
 	let base = static_base_url(keys.auth);
-	let iss = payload
-		.get("iss")
-		.cloned()
-		.filter(|v| !v.is_null())
-		.unwrap_or_else(|| json!(options.jwt.issuer.clone().unwrap_or_else(|| base.clone())));
+	let iss =
+		payload.get("iss").cloned().filter(|v| !v.is_null()).unwrap_or_else(|| json!(options.jwt.issuer.clone().unwrap_or_else(|| base.clone())));
 	let aud = payload.get("aud").cloned().filter(|v| !v.is_null()).unwrap_or_else(|| options.jwt.audience.clone().unwrap_or_else(|| json!(base)));
 	let empty = |v: &Value| v.as_str() == Some("") || v.is_null();
 	if empty(&iss) || empty(&aud) {
@@ -656,7 +656,9 @@ impl crate::context::CookieCacheSigner for CookieSigner {
 		let parts: Vec<&str> = token.split('.').collect();
 		let (Ok(public), [h, p, sig]) = (serde_json::from_str::<Value>(&key.public_key), parts.as_slice()) else { return Ok(None) };
 		let (Ok(sig), Ok(body)) = (B64.decode(sig), B64.decode(p)) else { return Ok(None) };
-		if header.get("alg").and_then(Value::as_str) != Some(alg.as_str()) || !crate::oauth2::jwks::verify_with_jwk(&alg, &public, format!("{h}.{p}").as_bytes(), &sig) {
+		if header.get("alg").and_then(Value::as_str) != Some(alg.as_str())
+			|| !crate::oauth2::jwks::verify_with_jwk(&alg, &public, format!("{h}.{p}").as_bytes(), &sig)
+		{
 			return Ok(None);
 		}
 		let Ok(Value::Object(payload)) = serde_json::from_slice::<Value>(&body) else { return Ok(None) };
@@ -673,7 +675,10 @@ impl crate::context::CookieCacheSigner for CookieSigner {
 		let Some(data) = crate::api::session::parse_cache_payload(&Value::Object(payload.clone())) else { return Ok(None) };
 		let user_id = data.get("user").and_then(|u| u.get("id"));
 		let token_of_session = data.get("session").and_then(|s| s.get("token"));
-		if !payload.get("iss").and_then(Value::as_str).is_some_and(|i| !i.is_empty()) || payload.get("sub") != user_id || payload.get("sid") != token_of_session {
+		if !payload.get("iss").and_then(Value::as_str).is_some_and(|i| !i.is_empty())
+			|| payload.get("sub") != user_id
+			|| payload.get("sid") != token_of_session
+		{
 			return Ok(None);
 		}
 		let expires_at = payload.get("exp").and_then(Value::as_f64).map_or_else(now_ms, |e| e as i64 * 1000);
@@ -784,7 +789,9 @@ impl Plugin for Jwt {
 			return Err(Error::config("`jwt({ sessionCookieCache: true })` requires `session.cookieCache.strategy = \"jwt\"`."));
 		}
 		if o.sign.is_some() {
-			return Err(Error::config("`jwt({ sessionCookieCache: true })` requires locally managed JWT plugin keys and does not support `jwt.sign`."));
+			return Err(Error::config(
+				"`jwt({ sessionCookieCache: true })` requires locally managed JWT plugin keys and does not support `jwt.sign`.",
+			));
 		}
 		let grace = o.jwks.grace_period;
 		let max_age = ctx.options.session.cookie_cache.max_age.filter(|m| *m != 0).unwrap_or(60 * 5);

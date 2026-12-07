@@ -205,7 +205,9 @@ impl Driver for sqlx::Postgres {
 			SqlValue::Text(s) => q.bind(s),
 			SqlValue::Timestamp(s) => q.bind(timestamp(&s)?),
 			SqlValue::Json(j) => q.bind(sqlx::types::Json(j)),
-			SqlValue::Uuid(s) => q.bind(uuid::Uuid::parse_str(&s).map_err(|e| Error::internal(format!("invalid input syntax for type uuid: \"{s}\" ({e})")))?),
+			SqlValue::Uuid(s) => {
+				q.bind(uuid::Uuid::parse_str(&s).map_err(|e| Error::internal(format!("invalid input syntax for type uuid: \"{s}\" ({e})")))?)
+			}
 		})
 	}
 
