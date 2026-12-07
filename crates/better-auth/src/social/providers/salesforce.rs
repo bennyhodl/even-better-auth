@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::{bearer, error_value, field, nullish, or, refresh, token_call};
 use crate::error::{Error, Result};
-use crate::http_client::HttpClient;
+use crate::http_client::SharedHttp;
 use crate::logger::Level;
 use crate::oauth2::{self, TokenEndpointAuth, Tokens};
 use crate::social::{AuthorizationRequest, Base, CodeExchange, Provider, ProviderOptions, UserInfo, UserInfoInput, user_map};
@@ -53,8 +53,8 @@ impl Provider for Salesforce {
 	fn options(&self) -> &ProviderOptions {
 		&self.0.options
 	}
-	fn http(&self) -> &dyn HttpClient {
-		self.0.http.as_ref()
+	fn http(&self) -> &SharedHttp {
+		&self.0.http
 	}
 
 	async fn create_authorization_url(&self, req: AuthorizationRequest) -> Result<url::Url> {

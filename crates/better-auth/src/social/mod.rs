@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 
 use crate::callback::Callback;
 use crate::error::{Error, Result};
-use crate::http_client::{FetchRequest, FetchResult, HttpClient, SharedHttp};
+use crate::http_client::{FetchRequest, FetchResult, SharedHttp};
 use crate::logger::Logger;
 use crate::oauth2::{self, AuthorizationUrl, Client, TokenCall, TokenEndpointAuth, Tokens, jwks};
 use crate::options::Options;
@@ -264,7 +264,9 @@ pub trait Provider: MaybeSend + MaybeSync {
 	}
 	/// `accountSubject`: the provider's stable id for the user.
 	async fn account_subject(&self, tokens: &Tokens, profile: &Value) -> Result<Value>;
-	fn http(&self) -> &dyn HttpClient;
+	/// The client the provider's requests go through, shared so a key set
+	/// fetch can outlive the request that started it.
+	fn http(&self) -> &SharedHttp;
 }
 
 /// The options and HTTP client every provider carries.
@@ -411,7 +413,7 @@ pub async fn verify_provider_id_token(p: &dyn Provider, token: &str, nonce: Opti
 
 /// `verifyIdToken`: signature and standard claims (30 s tolerance), then
 /// nonce and custom claim checks.
-pub async fn verify_id_token(http: &dyn HttpClient, token: &str, cfg: &IdTokenConfig, nonce: Option<&str>) -> Result<Map<String, Value>> {
+pub async fn verify_id_token(http: &SharedHttp, token: &str, cfg: &IdTokenConfig, nonce: Option<&str>) -> Result<Map<String, Value>> {
 	if cfg.audience.iter().all(|a| a.is_empty()) {
 		return Err(Error::internal("ID token audience is not configured"));
 	}
@@ -422,9 +424,10 @@ pub async fn verify_id_token(http: &dyn HttpClient, token: &str, cfg: &IdTokenCo
 		max_token_age: cfg.max_token_age,
 		required_claims: ["iss", "sub", "aud", "exp", "iat"].iter().map(|s| s.to_string()).collect(),
 		clock_tolerance: 30,
+		..Default::default()
 	};
 	let payload = match (&cfg.jwks, &cfg.jwks_url) {
-		(Some(keys), _) => jwks::verify_with_jwks(token, keys, &opts).map_err(|e| Error::internal(format!("{e:?}")))?,
+		(Some(keys), _) => jwks::verify_with_jwks(token, keys, &opts)?.payload,
 		(None, Some(url)) => jwks::verify_with_jwks_url(http, token, url, &opts, cfg.jwks_cache.as_ref(), cfg.plain_fetch).await?,
 		(None, None) => return Err(Error::internal("no JWKS configured")),
 	};

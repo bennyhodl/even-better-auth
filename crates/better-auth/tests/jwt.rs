@@ -60,7 +60,7 @@ async fn sign_up(auth: &BetterAuth<App>) -> (String, String) {
 
 fn verify(token: &str, jwks: &Value) -> serde_json::Map<String, Value> {
 	let checks = better_auth::oauth2::jwks::VerifyOptions { issuer: vec![BASE.into()], audience: vec![BASE.into()], ..Default::default() };
-	better_auth::oauth2::jwks::verify_with_jwks(token, jwks, &checks).unwrap()
+	better_auth::oauth2::jwks::verify_with_jwks(token, jwks, &checks).unwrap().payload
 }
 
 #[tokio::test]

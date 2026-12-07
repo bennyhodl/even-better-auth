@@ -78,34 +78,46 @@ pub fn generate(alg: &str, modulus_length: Option<usize>) -> Result<KeyPair> {
 			let point = key.verifying_key().to_encoded_point(false);
 			Ok(ec_pair("P-256", point.x(), point.y(), &key.to_bytes()))
 		}
+		"ES384" => {
+			let key = p384::ecdsa::SigningKey::random(&mut Rng);
+			let point = key.verifying_key().to_encoded_point(false);
+			Ok(ec_pair("P-384", point.x(), point.y(), &key.to_bytes()))
+		}
 		"ES512" => {
 			let key = p521::ecdsa::SigningKey::random(&mut Rng);
 			let point = p521::ecdsa::VerifyingKey::from(&key).to_encoded_point(false);
 			Ok(ec_pair("P-521", point.x(), point.y(), &key.to_bytes()))
 		}
-		"RS256" | "PS256" => {
-			let mut key = rsa::RsaPrivateKey::new(&mut Rng, modulus_length.unwrap_or(2048)).map_err(|e| Error::internal(e.to_string()))?;
-			key.precompute().map_err(|e| Error::internal(e.to_string()))?;
-			use rsa::traits::{PrivateKeyParts, PublicKeyParts};
-			let (n, e) = (b64(&key.n().to_bytes_be()), b64(&key.e().to_bytes_be()));
-			let primes = key.primes();
-			let crt = |v: Option<&rsa::BigUint>| v.map(|v| b64(&v.to_bytes_be())).unwrap_or(Value::Null);
-			let qi = key.crt_coefficient().map(|v| b64(&v.to_bytes_be())).unwrap_or(Value::Null);
-			Ok(KeyPair {
-				public: json!({ "kty": "RSA", "n": n, "e": e }),
-				private: json!({
-					"kty": "RSA", "n": n, "e": e,
-					"d": b64(&key.d().to_bytes_be()),
-					"p": b64(&primes[0].to_bytes_be()),
-					"q": b64(&primes[1].to_bytes_be()),
-					"dp": crt(key.dp()),
-					"dq": crt(key.dq()),
-					"qi": qi,
-				}),
-			})
+		"RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" => {
+			let key = rsa::RsaPrivateKey::new(&mut Rng, modulus_length.unwrap_or(2048)).map_err(|e| Error::internal(e.to_string()))?;
+			rsa_pair(key)
 		}
 		_ => Err(unsupported(alg)),
 	}
+}
+
+fn rsa_pair(mut key: rsa::RsaPrivateKey) -> Result<KeyPair> {
+	key.precompute().map_err(|e| Error::internal(e.to_string()))?;
+	use rsa::traits::{PrivateKeyParts, PublicKeyParts};
+	let (n, e) = (b64(&key.n().to_bytes_be()), b64(&key.e().to_bytes_be()));
+	let primes = key.primes();
+	if primes.len() != 2 {
+		return Err(Error::internal("Invalid private key: multi-prime RSA keys are not supported"));
+	}
+	let crt = |v: Option<&rsa::BigUint>| v.map(|v| b64(&v.to_bytes_be())).unwrap_or(Value::Null);
+	let qi = key.crt_coefficient().map(|v| b64(&v.to_bytes_be())).unwrap_or(Value::Null);
+	Ok(KeyPair {
+		public: json!({ "kty": "RSA", "n": n, "e": e }),
+		private: json!({
+			"kty": "RSA", "n": n, "e": e,
+			"d": b64(&key.d().to_bytes_be()),
+			"p": b64(&primes[0].to_bytes_be()),
+			"q": b64(&primes[1].to_bytes_be()),
+			"dp": crt(key.dp()),
+			"dq": crt(key.dq()),
+			"qi": qi,
+		}),
+	})
 }
 
 fn ec_pair(crv: &str, x: Option<&impl AsRef<[u8]>>, y: Option<&impl AsRef<[u8]>>, d: &[u8]) -> KeyPair {
@@ -114,6 +126,55 @@ fn ec_pair(crv: &str, x: Option<&impl AsRef<[u8]>>, y: Option<&impl AsRef<[u8]>>
 		public: json!({ "kty": "EC", "x": x, "y": y, "crv": crv }),
 		private: json!({ "kty": "EC", "x": x, "y": y, "crv": crv, "d": b64(d) }),
 	}
+}
+
+/// `importPKCS8(pem, alg)` as a private JWK, the form [`sign`] takes: an
+/// unencrypted PKCS#8 key (`-----BEGIN PRIVATE KEY-----`) of the type `alg`
+/// signs with.
+pub fn private_jwk_from_pkcs8_pem(pem: &str, alg: &str) -> Result<Value> {
+	if !pem.starts_with("-----BEGIN PRIVATE KEY-----") {
+		return Err(Error::Internal { name: "TypeError".into(), message: "\"pkcs8\" must be PKCS#8 formatted string".into(), cause: None });
+	}
+	let bad = |e: &dyn std::fmt::Display| Error::internal(format!("Invalid private key: {e}"));
+	let body: String =
+		pem.replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", "").chars().filter(|c| !c.is_whitespace()).collect();
+	let der = crate::crypto::b64_decode_lenient(&body).ok_or_else(|| bad(&"not base64"))?;
+	let pair = match alg {
+		"RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" => {
+			use rsa::pkcs8::DecodePrivateKey;
+			rsa_pair(rsa::RsaPrivateKey::from_pkcs8_der(&der).map_err(|e| bad(&e))?)?
+		}
+		"ES256" => {
+			use p256::pkcs8::DecodePrivateKey;
+			let key = p256::ecdsa::SigningKey::from_pkcs8_der(&der).map_err(|e| bad(&e))?;
+			let point = key.verifying_key().to_encoded_point(false);
+			ec_pair("P-256", point.x(), point.y(), &key.to_bytes())
+		}
+		"ES384" => {
+			use p384::pkcs8::DecodePrivateKey;
+			let key = p384::ecdsa::SigningKey::from_pkcs8_der(&der).map_err(|e| bad(&e))?;
+			let point = key.verifying_key().to_encoded_point(false);
+			ec_pair("P-384", point.x(), point.y(), &key.to_bytes())
+		}
+		"ES512" => {
+			use p521::pkcs8::DecodePrivateKey;
+			let secret = p521::SecretKey::from_pkcs8_der(&der).map_err(|e| bad(&e))?;
+			let key = p521::ecdsa::SigningKey::from_slice(&secret.to_bytes()).map_err(|e| bad(&e))?;
+			let point = p521::ecdsa::VerifyingKey::from(&key).to_encoded_point(false);
+			ec_pair("P-521", point.x(), point.y(), &key.to_bytes())
+		}
+		"EdDSA" | "Ed25519" => {
+			use ed25519_dalek::pkcs8::DecodePrivateKey;
+			let key = ed25519_dalek::SigningKey::from_pkcs8_der(&der).map_err(|e| bad(&e))?;
+			let x = b64(key.verifying_key().as_bytes());
+			KeyPair {
+				public: json!({ "kty": "OKP", "crv": "Ed25519", "x": x }),
+				private: json!({ "kty": "OKP", "crv": "Ed25519", "x": x, "d": b64(key.as_bytes()) }),
+			}
+		}
+		_ => return Err(unsupported(alg)),
+	};
+	Ok(pair.private)
 }
 
 /// The JWS signature over `input` with a private JWK.
@@ -145,7 +206,7 @@ pub fn sign(alg: &str, private_jwk: &Value, input: &[u8]) -> Result<Vec<u8>> {
 			let sig: p521::ecdsa::Signature = key.sign_with_rng(&mut Rng, input);
 			Ok(sig.to_bytes().to_vec())
 		}
-		"RS256" | "PS256" => {
+		"RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" => {
 			let key = rsa::RsaPrivateKey::from_components(
 				uint(private_jwk, "n")?,
 				uint(private_jwk, "e")?,
@@ -153,11 +214,14 @@ pub fn sign(alg: &str, private_jwk: &Value, input: &[u8]) -> Result<Vec<u8>> {
 				vec![uint(private_jwk, "p")?, uint(private_jwk, "q")?],
 			)
 			.map_err(|e| bad(&e))?;
-			let digest = sha2::Sha256::digest(input);
-			let sig = if alg == "RS256" {
-				key.sign(rsa::Pkcs1v15Sign::new::<sha2::Sha256>(), &digest)
-			} else {
-				key.sign_with_rng(&mut Rng, rsa::Pss::new::<sha2::Sha256>(), &digest)
+			// PSS salts are as long as the digest, as WebCrypto's are in `jose`.
+			let sig = match alg {
+				"RS256" => key.sign(rsa::Pkcs1v15Sign::new::<sha2::Sha256>(), &sha2::Sha256::digest(input)),
+				"RS384" => key.sign(rsa::Pkcs1v15Sign::new::<sha2::Sha384>(), &sha2::Sha384::digest(input)),
+				"RS512" => key.sign(rsa::Pkcs1v15Sign::new::<sha2::Sha512>(), &sha2::Sha512::digest(input)),
+				"PS256" => key.sign_with_rng(&mut Rng, rsa::Pss::new::<sha2::Sha256>(), &sha2::Sha256::digest(input)),
+				"PS384" => key.sign_with_rng(&mut Rng, rsa::Pss::new::<sha2::Sha384>(), &sha2::Sha384::digest(input)),
+				_ => key.sign_with_rng(&mut Rng, rsa::Pss::new::<sha2::Sha512>(), &sha2::Sha512::digest(input)),
 			};
 			sig.map_err(|e| bad(&e))
 		}

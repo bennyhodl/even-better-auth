@@ -1,9 +1,12 @@
-//! OAuth 2.0 / OpenID Connect client helpers, `core/oauth2` upstream:
-//! authorization URLs, code exchange, refresh, token endpoint
-//! authentication and ID token verification.
+//! OAuth 2.0 / OpenID Connect helpers, `core/oauth2` upstream. For clients:
+//! authorization URLs, the code, refresh and client-credentials grants,
+//! token endpoint authentication and ID token verification. For resource
+//! servers: access-token verification, in [`verify`].
 
+pub mod client_assertion;
 pub mod dpop;
 pub mod jwks;
+pub mod verify;
 
 use base64::Engine;
 use serde_json::{Map, Value, json};
@@ -384,7 +387,7 @@ pub async fn apply_token_endpoint_auth(
 				other => other.get("assertion").and_then(Value::as_str).unwrap_or_default().to_string(),
 			};
 			body_set(body, "client_assertion", &assertion);
-			body_set(body, "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer");
+			body_set(body, "client_assertion_type", client_assertion::CLIENT_ASSERTION_TYPE);
 		}
 		("none", _) => {
 			no_secret("none", body)?;
@@ -426,7 +429,7 @@ pub struct TokenRequest {
 	pub headers: Vec<(String, String)>,
 }
 
-/// Inputs shared by the code and refresh grants.
+/// Inputs shared by the token endpoint grants.
 #[derive(Debug, Clone, Default)]
 pub struct TokenCall<'a> {
 	pub client: Client,
@@ -566,6 +569,43 @@ pub async fn refresh_access_token(http: &dyn HttpClient, call: &TokenCall<'_>, r
 		refresh_token_expires_at: data.get("refresh_token_expires_in").and_then(in_seconds),
 		raw: None,
 		extra: Map::new(),
+	})
+}
+
+/// `clientCredentialsTokenRequest`. Of `call`, the grant takes the client,
+/// its authentication and `resource`: upstream sends no extra headers or
+/// parameters with it.
+pub async fn client_credentials_token_request(call: &TokenCall<'_>, scope: Option<&str>) -> Result<TokenRequest> {
+	let mut headers: Vec<(String, String)> = vec![
+		("content-type".into(), "application/x-www-form-urlencoded".into()),
+		("accept".into(), "application/json".into()),
+	];
+	let mut body: Vec<(String, String)> = vec![];
+	body_set(&mut body, "grant_type", "client_credentials");
+	if let Some(scope) = scope.filter(|s| !s.is_empty()) {
+		body_set(&mut body, "scope", scope);
+	}
+	for r in &call.resource {
+		body.push(("resource".into(), r.clone()));
+	}
+	apply_token_endpoint_auth(&mut body, &mut headers, &call.client, call.token_endpoint, "client_credentials", &call.auth).await?;
+	Ok(TokenRequest { body, headers })
+}
+
+/// `clientCredentialsToken`: the client's own access token.
+pub async fn client_credentials_token(http: &dyn HttpClient, call: &TokenCall<'_>, scope: &str) -> Result<Tokens> {
+	let req = client_credentials_token_request(call, Some(scope)).await?;
+	let data = match post_token(http, call.token_endpoint, req).await? {
+		FetchResult::Data(d) => d,
+		e => return Err(fetch_error(&e)),
+	};
+	let s = |k: &str| data.get(k).and_then(Value::as_str).map(String::from);
+	Ok(Tokens {
+		access_token: s("access_token"),
+		token_type: s("token_type"),
+		scopes: data.get("scope").and_then(Value::as_str).map(|scope| scope.split(' ').map(String::from).collect()).unwrap_or_default(),
+		access_token_expires_at: data.get("expires_in").and_then(in_seconds),
+		..Default::default()
 	})
 }
 

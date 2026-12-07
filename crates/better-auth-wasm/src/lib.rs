@@ -11,6 +11,7 @@
 //! This crate only implements `better-auth`'s public seams (`Adapter`,
 //! `Callback`, the log sink) with those functions.
 
+use std::future::Future;
 use std::sync::Arc;
 
 use better_auth::api::{Input, Output, Reply, RequestInfo};
@@ -497,10 +498,10 @@ impl better_auth::social::Provider for JsProvider {
 			ProviderMeta::Host(_) => None,
 		}
 	}
-	fn http(&self) -> &dyn better_auth::http_client::HttpClient {
+	fn http(&self) -> &better_auth::http_client::SharedHttp {
 		match &self.meta {
 			ProviderMeta::Rust(p) => p.http(),
-			ProviderMeta::Host(h) => h.http.as_ref(),
+			ProviderMeta::Host(h) => &h.http,
 		}
 	}
 	fn can_refresh(&self) -> bool {
@@ -678,11 +679,23 @@ fn to_js(e: Error) -> JsValue {
 	}
 	if let Some(v) = e.thrown_value() {
 		let _ = js_sys::Reflect::set(&obj, &"__value".into(), &v.to_string().into());
+	} else if let Error::Internal { cause: Some(c), .. } = &e
+		&& c.get("$thrown").is_none()
+	{
+		// What a `jose` error carries (`claim`, `reason`).
+		let _ = js_sys::Reflect::set(&obj, &"__cause".into(), &c.to_string().into());
 	}
 	let _ = js_sys::Reflect::set(&obj, &"name".into(), &name.into());
 	let _ = js_sys::Reflect::set(&obj, &"message".into(), &message.into());
 	if let Some(a) = api {
-		let json = json!({ "status": a.status.to_json(), "statusCode": a.status_code(), "body": a.body, "headers": headers_to_json(&a.headers), "cause": a.cause });
+		let json = json!({
+			"status": a.status.to_json(),
+			"statusCode": a.status_code(),
+			"body": a.body,
+			"headers": headers_to_json(&a.headers),
+			"cause": a.cause,
+			"insufficientScope": better_auth::oauth2::verify::is_insufficient_scope_error(&e),
+		});
 		let _ = js_sys::Reflect::set(&obj, &"__json".into(), &json.to_string().into());
 	}
 	obj.into()
@@ -1179,6 +1192,44 @@ fn helper_call(name: &str, a: &[Value]) -> Result<Value> {
 			Some(j) => json!(j),
 			None => json!({ "$undefined": true }),
 		},
+		// core/oauth2/verify
+		"createInsufficientScopeError" => {
+			let scopes: Vec<String> = parse(a.first())?;
+			// Absent, the default; one that is not a string is as invalid
+			// as a bad one.
+			let description = match a.get(1) {
+				None => None,
+				Some(Value::String(d)) => Some(d.as_str()),
+				Some(_) => Some(""),
+			};
+			let e = better_auth::oauth2::verify::insufficient_scope_error(&scopes, description)?;
+			json!({ "status": e.status.to_json(), "body": e.body })
+		}
+		// The JS error stands for the one Rust built: rebuilt from its body,
+		// it is recognized only if that body still validates.
+		"isInsufficientScopeError" => {
+			let (status, body) = (a.first().and_then(Value::as_str), a.get(1).unwrap_or(&Value::Null));
+			let scopes: Vec<String> = body.get("scope").and_then(Value::as_str).map(|s| s.split(' ').map(String::from).collect()).unwrap_or_default();
+			let rebuilt = better_auth::oauth2::verify::insufficient_scope_error(&scopes, None).ok().map(|mut e| {
+				e.body = Some(body.clone());
+				Error::from(e)
+			});
+			json!(status == Some("FORBIDDEN") && rebuilt.is_some_and(|e| better_auth::oauth2::verify::is_insufficient_scope_error(&e)))
+		}
+		"requestToResourceInput" => {
+			let input = a.first().unwrap_or(&Value::Null);
+			let headers = input.get("headers").map(headers_from_json).unwrap_or_default();
+			let field = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or_default();
+			let r = better_auth::oauth2::verify::ResourceRequest::new(field("method"), field("url"), &headers);
+			json!({ "authorizationHeader": r.authorization_header, "dpopProofJwt": r.dpop_proof_jwt, "method": r.method, "url": r.url })
+		}
+		// core/oauth2/client-assertion
+		"validatePrivateKeyJwt" => json!(private_key_jwt(a.first().unwrap_or(&Value::Null)).algorithm()?),
+		"signPrivateKeyJwtClientAssertion" => {
+			let input = a.first().unwrap_or(&Value::Null);
+			let field = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or_default();
+			json!(private_key_jwt(input).sign(field("clientId"), field("tokenEndpoint"))?)
+		}
 		"parseScopeField" => json!(better_auth::oauth2::parse_scope_field(a.first().unwrap_or(&Value::Null))),
 		"mergeScopes" => {
 			let incoming: Vec<String> = a.get(1).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
@@ -1454,6 +1505,18 @@ fn helper_call(name: &str, a: &[Value]) -> Result<Value> {
 	})
 }
 
+/// `PrivateKeyJwtClientAssertionGetterOptions` from its JS object.
+fn private_key_jwt(v: &Value) -> better_auth::oauth2::client_assertion::PrivateKeyJwt {
+	let s = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
+	better_auth::oauth2::client_assertion::PrivateKeyJwt {
+		private_key_jwk: v.get("privateKeyJwk").filter(|j| !j.is_null()).cloned(),
+		private_key_pem: s("privateKeyPem"),
+		kid: s("kid"),
+		algorithm: s("algorithm"),
+		expires_in: v.get("expiresIn").and_then(Value::as_i64),
+	}
+}
+
 /// Runs a pure helper by its upstream name with JSON arguments.
 #[wasm_bindgen]
 pub fn helper(name: String, args_json: String) -> std::result::Result<String, JsValue> {
@@ -1474,6 +1537,12 @@ pub struct Standalone {
 	http: better_auth::http_client::SharedHttp,
 	logger: better_auth::logger::Logger,
 	built: Vec<Arc<dyn better_auth::social::Provider>>,
+	/// Access-token verification with this instance's key set cache, as
+	/// upstream's `verify` module has one per module instance.
+	verifier: better_auth::oauth2::verify::AccessTokenVerifier,
+	/// The caches behind JS `jwksCacheKey` objects, by the id the shim gave
+	/// each object.
+	cache_keys: std::cell::RefCell<std::collections::HashMap<u32, better_auth::oauth2::jwks::JwksCacheKey>>,
 }
 
 #[wasm_bindgen]
@@ -1489,10 +1558,14 @@ impl Standalone {
 			boxed(async { Ok(Value::Null) })
 		});
 		let logger_options = better_auth::options::LoggerOptions { level: Some("debug".into()), log: Some(sink), ..Default::default() };
+		let http: better_auth::http_client::SharedHttp = Arc::new(JsHttp { fetch: get("fetch")? });
+		let logger = better_auth::logger::Logger::new(&logger_options);
 		Ok(Standalone {
 			invoke: get("invoke")?,
-			http: Arc::new(JsHttp { fetch: get("fetch")? }),
-			logger: better_auth::logger::Logger::new(&logger_options),
+			verifier: better_auth::oauth2::verify::AccessTokenVerifier::new(http.clone(), logger.clone()),
+			cache_keys: Default::default(),
+			http,
+			logger,
 			built: vec![],
 		})
 	}
@@ -1554,6 +1627,40 @@ impl Standalone {
 		Ok(dpop_call(&name, input).await.map_err(to_js)?.to_string())
 	}
 
+	/// A helper of `core/oauth2/verify` by its upstream name, with its
+	/// upstream options and the token or request beside them.
+	pub fn verify(&self, name: String, input_json: String) -> Promise {
+		let input = serde_json::from_str::<Value>(&input_json).map_err(|e| e.to_string()).and_then(|raw| {
+			better_auth::callback::with_resolver(resolver(self.invoke.clone()), || serde_json::from_value::<VerifyInput>(raw))
+				.map_err(|e| format!("invalid input: {e}"))
+		});
+		let input = match input {
+			Ok(input) => input,
+			Err(e) => return Promise::reject(&JsValue::from_str(&e)),
+		};
+		let cache_key = input.jwks_cache_key.map(|id| self.cache_keys.borrow_mut().entry(id).or_default().clone());
+		let verifier = self.verifier.clone();
+		eager(async move { verify_call(&verifier, &name, input, cache_key).await.map(|v| v.to_string().into()).map_err(to_js) })
+	}
+
+	/// The number of sources in the key set cache (`jwksCache.size`).
+	#[wasm_bindgen(js_name = jwksCacheSize)]
+	pub fn jwks_cache_size(&self) -> usize {
+		self.verifier.jwks.cache.len()
+	}
+
+	/// `jwksCache.clear()`.
+	#[wasm_bindgen(js_name = jwksCacheClear)]
+	pub fn jwks_cache_clear(&self) {
+		self.verifier.jwks.cache.clear();
+	}
+
+	/// Releases the cache of a `jwksCacheKey` object JS has collected.
+	#[wasm_bindgen(js_name = dropJwksCacheKey)]
+	pub fn drop_jwks_cache_key(&self, id: u32) {
+		self.cache_keys.borrow_mut().remove(&id);
+	}
+
 	/// `provider.idToken.verifyClaims(claims)`; `true` without a check.
 	#[wasm_bindgen(js_name = verifyClaims)]
 	pub fn verify_claims(&self, handle: usize, claims_json: String) -> std::result::Result<bool, JsValue> {
@@ -1561,6 +1668,171 @@ impl Standalone {
 		let p = self.built.get(handle).ok_or_else(|| JsValue::from_str("unknown provider"))?;
 		Ok(p.id_token().and_then(|c| c.verify_claims).is_none_or(|check| check(&claims)))
 	}
+}
+
+/// Runs `future` up to its first await before returning its promise, as a
+/// JavaScript `async` function starts. Upstream's verification reads the
+/// clock and starts its key set fetch in the caller's turn, and its tests
+/// move the clock right after the call.
+fn eager(future: impl Future<Output = std::result::Result<JsValue, JsValue>> + 'static) -> Promise {
+	let mut future = Box::pin(future);
+	match future.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+		std::task::Poll::Ready(Ok(value)) => Promise::resolve(&value),
+		std::task::Poll::Ready(Err(error)) => Promise::reject(&error),
+		// Polled again from the start of the task, which leaves its own
+		// waker with whatever the future waits on.
+		std::task::Poll::Pending => wasm_bindgen_futures::future_to_promise(future),
+	}
+}
+
+/// `jose`'s `JWTVerifyOptions` from its JS object.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct JoseVerifyOptions {
+	issuer: Option<Value>,
+	audience: Option<Value>,
+	algorithms: Option<Vec<String>>,
+	max_token_age: Option<Value>,
+	required_claims: Option<Vec<String>>,
+	clock_tolerance: Option<Value>,
+	typ: Option<String>,
+	subject: Option<String>,
+}
+
+impl JoseVerifyOptions {
+	fn into_options(self) -> Result<better_auth::oauth2::jwks::VerifyOptions> {
+		let list = |v: Option<Value>| match v {
+			Some(Value::String(s)) => vec![s],
+			Some(Value::Array(a)) => a.into_iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+			_ => vec![],
+		};
+		// Seconds; `jose` also takes a time span ("2h"), which none of
+		// upstream's callers of these helpers pass.
+		let seconds = |v: Option<Value>, name: &str| match v {
+			None | Some(Value::Null) => Ok(None),
+			Some(Value::Number(n)) => Ok(n.as_f64().map(|f| f as i64)),
+			Some(other) => Err(Error::internal(format!("{name} must be a number of seconds, got {other}"))),
+		};
+		Ok(better_auth::oauth2::jwks::VerifyOptions {
+			issuer: list(self.issuer),
+			audience: list(self.audience),
+			algorithms: self.algorithms.unwrap_or_default(),
+			max_token_age: seconds(self.max_token_age, "maxTokenAge")?,
+			required_claims: self.required_claims.unwrap_or_default(),
+			clock_tolerance: seconds(self.clock_tolerance, "clockTolerance")?.unwrap_or(0),
+			typ: self.typ,
+			subject: self.subject,
+		})
+	}
+}
+
+/// The arguments of upstream's access-token verification helpers: their
+/// options, with the token or the request.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct VerifyInput {
+	token: String,
+	request: Option<VerifyRequest>,
+	jwks_fetch: Option<JwksFetch>,
+	jwks_url: Option<String>,
+	jwks_cache_key: Option<u32>,
+	verify_options: JoseVerifyOptions,
+	allow_stale_jwks: bool,
+	required_scopes: Option<Vec<String>>,
+	is_scope_satisfied: Option<Callback>,
+	remote_verify: Option<VerifyRemote>,
+	dpop: Option<VerifyDpop>,
+}
+
+/// `jwksFetch`: a URL or a function.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum JwksFetch {
+	Url(String),
+	Function(Callback),
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct VerifyRequest {
+	authorization_header: Option<String>,
+	dpop_proof_jwt: Option<String>,
+	method: String,
+	url: String,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct VerifyRemote {
+	introspect_url: String,
+	client_id: String,
+	client_secret: String,
+	force: Option<bool>,
+	allow_missing_audience: Option<bool>,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct VerifyDpop {
+	proof_max_age_seconds: Option<i64>,
+	replay_store: Option<CallbackReplayStore>,
+	signing_algorithms: Option<Vec<String>>,
+}
+
+async fn verify_call(
+	verifier: &better_auth::oauth2::verify::AccessTokenVerifier,
+	name: &str,
+	i: VerifyInput,
+	cache_key: Option<better_auth::oauth2::jwks::JwksCacheKey>,
+) -> Result<Value> {
+	use better_auth::oauth2::jwks::JwksSource;
+	use better_auth::oauth2::verify as v;
+	let source = match (i.jwks_fetch, i.jwks_url) {
+		(Some(JwksFetch::Url(url)), _) => Some(JwksSource::Url(url)),
+		(Some(JwksFetch::Function(fetch)), _) => Some(JwksSource::Function { fetch, cache_key }),
+		(None, Some(url)) if !url.is_empty() => Some(JwksSource::Url(url)),
+		(None, _) => None,
+	};
+	let required = || source.clone().ok_or_else(|| Error::internal("jwksFetch is required"));
+	let verify = i.verify_options.into_options()?;
+	let options = |jwks| v::AccessTokenOptions {
+		verify: verify.clone(),
+		required_scopes: i.required_scopes.clone(),
+		is_scope_satisfied: i.is_scope_satisfied.clone(),
+		jwks,
+		remote_verify: i.remote_verify.as_ref().map(|r| v::RemoteVerify {
+			introspect_url: r.introspect_url.clone(),
+			client_id: r.client_id.clone(),
+			client_secret: r.client_secret.clone(),
+			force: r.force == Some(true),
+			allow_missing_audience: r.allow_missing_audience == Some(true),
+		}),
+	};
+	Ok(match name {
+		"verifyJwsToken" => {
+			let verified = verifier.jwks.verify_jws_token(&i.token, &required()?, &verify, i.allow_stale_jwks).await?;
+			json!({ "payload": verified.payload, "protectedHeader": verified.protected_header })
+		}
+		"verifyJwsAccessToken" => Value::Object(verifier.verify_jws_access_token(&i.token, &required()?, &verify).await?),
+		"getJwks" => (*verifier.jwks.get_jwks(&i.token, &required()?).await?).clone(),
+		"verifyBearerToken" => Value::Object(verifier.verify_bearer_token(&i.token, &options(source.clone())).await?),
+		"verifyAccessTokenRequest" => {
+			let r = i.request.as_ref().ok_or_else(|| Error::internal("request is required"))?;
+			let request = v::ResourceRequest {
+				authorization_header: r.authorization_header.clone(),
+				dpop_proof_jwt: r.dpop_proof_jwt.clone(),
+				method: r.method.clone(),
+				url: r.url.clone(),
+			};
+			let dpop = i.dpop.as_ref().map(|d| v::DpopOptions {
+				proof_max_age: d.proof_max_age_seconds,
+				replay_store: d.replay_store.as_ref().map(|s| s as &dyn better_auth::oauth2::dpop::ReplayStore),
+				signing_algorithms: d.signing_algorithms.as_deref(),
+			});
+			Value::Object(verifier.verify_access_token_request(&request, &options(source.clone()), dpop.unwrap_or_default()).await?)
+		}
+		other => return Err(Error::internal(format!("unknown verify helper {other}"))),
+	})
 }
 
 /// The options of upstream's DPoP helpers, all fields optional.
@@ -1668,6 +1940,7 @@ struct OAuth2Input {
 	code_verifier: Option<String>,
 	refresh_token: Option<String>,
 	device_id: Option<String>,
+	scope: Option<String>,
 	scopes: Option<Vec<String>>,
 	claims: Option<Vec<String>>,
 	duration: Option<String>,
@@ -1781,6 +2054,14 @@ async fn oauth2_call(http: &dyn better_auth::http_client::HttpClient, name: &str
 		"refreshAccessToken" => {
 			let call = i.token_call();
 			o::refresh_access_token(http, &call, i.refresh_token.as_deref().unwrap_or_default()).await?.to_json()
+		}
+		"clientCredentialsTokenRequest" => {
+			let call = i.token_call();
+			token_request_json(o::client_credentials_token_request(&call, i.scope.as_deref()).await?)
+		}
+		"clientCredentialsToken" => {
+			let call = i.token_call();
+			o::client_credentials_token(http, &call, i.scope.as_deref().unwrap_or_default()).await?.to_json()
 		}
 		other => return Err(Error::internal(format!("unknown oauth2 helper {other}"))),
 	})

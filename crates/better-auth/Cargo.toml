@@ -34,10 +34,10 @@ aes-gcm = "0.10"
 async-trait = "0.1"
 cbc = { version = "0.1", features = ["alloc", "block-padding"] }
 chacha20poly1305 = "0.10"
-ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
-p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
-p384 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
-p521 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "pkcs8"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+p384 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+p521 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 rsa = { version = "0.9", default-features = false, features = ["std"] }
 hkdf = "0.12"
 regex-lite = "0.1"
@@ -113,3 +113,7 @@ required-features = ["sqlx-sqlite", "tower"]
 [[test]]
 name = "http"
 required-features = ["reqwest"]
+
+[[test]]
+name = "resource_server"
+required-features = ["sqlx-sqlite", "tower", "reqwest"]

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::{bearer, field, or, placeholder_email, redirect, set_param, url_with_params};
 use crate::error::{Error, Result};
-use crate::http_client::{FetchResult, HttpClient};
+use crate::http_client::{FetchResult, SharedHttp};
 use crate::oauth2::{self, TokenRequest, Tokens};
 use crate::social::{AuthorizationRequest, Base, CodeExchange, Provider, ProviderOptions, UserInfo, UserInfoInput, user_map};
 
@@ -45,8 +45,8 @@ impl Provider for Tiktok {
 	fn options(&self) -> &ProviderOptions {
 		&self.0.options
 	}
-	fn http(&self) -> &dyn HttpClient {
-		self.0.http.as_ref()
+	fn http(&self) -> &SharedHttp {
+		&self.0.http
 	}
 
 	async fn create_authorization_url(&self, req: AuthorizationRequest) -> Result<url::Url> {

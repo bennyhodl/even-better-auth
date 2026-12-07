@@ -82,6 +82,11 @@ pub struct ApiError {
 	pub headers: HeaderMap,
 	/// The underlying failure, kept off the wire (`error.cause` upstream).
 	pub cause: Option<Value>,
+	/// Built by `oauth2::verify::insufficient_scope_error`, which validates
+	/// what a resource server copies into its challenge. Upstream keeps
+	/// these errors in a `WeakSet`, so an error built by hand with the same
+	/// body is not one of them.
+	pub(crate) insufficient_scope: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,10 +121,10 @@ impl std::error::Error for ApiError {}
 
 impl ApiError {
 	pub fn new(status: &'static str, body: Option<Value>) -> Self {
-		ApiError { status: Status::Named(status), body, headers: HeaderMap::new(), cause: None }
+		ApiError { status: Status::Named(status), body, headers: HeaderMap::new(), cause: None, insufficient_scope: false }
 	}
 	pub fn with_code(status: u16, body: Option<Value>) -> Self {
-		ApiError { status: Status::Code(status), body, headers: HeaderMap::new(), cause: None }
+		ApiError { status: Status::Code(status), body, headers: HeaderMap::new(), cause: None, insufficient_scope: false }
 	}
 	/// `APIError.from(status, { code, message })`.
 	pub fn from_code(status: &'static str, code: ErrorCode) -> Self {
@@ -138,7 +143,7 @@ impl ApiError {
 		if let Ok(v) = location.parse() {
 			headers.insert(http::header::LOCATION, v);
 		}
-		ApiError { status: Status::Named("FOUND"), body: None, headers, cause: None }
+		ApiError { status: Status::Named("FOUND"), body: None, headers, cause: None, insufficient_scope: false }
 	}
 	/// Attaches the failure that caused this error.
 	pub fn with_cause(mut self, cause: &Error) -> Self {
