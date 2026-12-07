@@ -56,8 +56,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      # The WASM crate builds only for wasm32; the next step checks it.
       - name: Clippy (workspace)
-        run: cargo clippy --workspace --all-targets --features better-auth/sqlx-sqlite,better-auth/sqlx-postgres,better-auth/tower,better-auth/reqwest
+        run: cargo clippy --workspace --exclude better-auth-wasm --all-targets --features better-auth/sqlx-sqlite,better-auth/sqlx-postgres,better-auth/tower,better-auth/reqwest -- -D warnings
 
       - name: Clippy (WASM)
         run: cargo clippy -p better-auth-wasm --target wasm32-unknown-unknown
