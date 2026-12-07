@@ -22,14 +22,14 @@ pub fn sanitize(input: &str) -> String {
 	while i < b.len() {
 		if b[i] == b'&' {
 			let rest = &s[i + 1..];
-			let entity = ["amp;", "lt;", "gt;", "quot;", "#39;"].iter().any(|e| rest.starts_with(e))
-				|| rest.strip_prefix("#x").is_some_and(|r| {
-					let n = r.bytes().take_while(u8::is_ascii_hexdigit).count();
-					n > 0 && r.as_bytes().get(n) == Some(&b';')
-				}) || rest.strip_prefix('#').is_some_and(|r| {
-				let n = r.bytes().take_while(u8::is_ascii_digit).count();
+			// `&#123;` or `&#x7b;`: digits of `digit`, then `;`.
+			let numeric = |r: &str, digit: fn(&u8) -> bool| {
+				let n = r.bytes().take_while(digit).count();
 				n > 0 && r.as_bytes().get(n) == Some(&b';')
-			});
+			};
+			let entity = ["amp;", "lt;", "gt;", "quot;", "#39;"].iter().any(|e| rest.starts_with(e))
+				|| rest.strip_prefix("#x").is_some_and(|r| numeric(r, u8::is_ascii_hexdigit))
+				|| rest.strip_prefix('#').is_some_and(|r| numeric(r, u8::is_ascii_digit));
 			out.push_str(if entity { "&" } else { "&amp;" });
 			i += 1;
 			continue;
