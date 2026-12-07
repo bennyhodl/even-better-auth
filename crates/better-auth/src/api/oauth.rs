@@ -540,6 +540,56 @@ fn json_id(v: &Value) -> String {
 	}
 }
 
+/// Account columns Better Auth owns: `getAccountFields` can never write
+/// them, so the hook cannot rebind an account or replace its tokens.
+const RESERVED_ACCOUNT_FIELDS: &[&str] = &[
+	"id",
+	"userId",
+	"providerId",
+	"accountId",
+	"accessToken",
+	"refreshToken",
+	"idToken",
+	"accessTokenExpiresAt",
+	"refreshTokenExpiresAt",
+	"scope",
+	"password",
+	"createdAt",
+	"updatedAt",
+];
+
+/// `resolveOAuthAccountFields`: the provider's `getAccountFields`, limited
+/// to declared account fields the client may set (`input` not `false`) and
+/// passed through their validators, as `mapProfileToUser` values are for
+/// user fields. `None` when there is nothing to store. Transforms are left
+/// to the adapter, which runs them on every account write.
+pub async fn resolve_account_fields(ctx: &Ctx, provider: &dyn Provider, tokens: &Tokens, user_info: &Map<String, Value>) -> Result<Option<Record>> {
+	let Some(f) = &provider.options().get_account_fields else { return Ok(None) };
+	let Value::Object(fields) = f.call(vec![tokens.to_json(), Value::Object(user_info.clone())]).await? else { return Ok(None) };
+	let declared = ctx.auth.schema.tables.get("account").map(|t| t.fields.clone()).unwrap_or_default();
+	let accepted: Record = fields
+		.into_iter()
+		.filter(|(k, _)| !RESERVED_ACCOUNT_FIELDS.contains(&k.as_str()) && declared.get(k).is_some_and(|d| d.input != Some(false)))
+		.collect();
+	if accepted.is_empty() {
+		return Ok(None);
+	}
+	let validation = declared.into_iter().map(|(k, mut f)| {
+		f.transform = Default::default();
+		(k, f)
+	});
+	let parsed = parse_input(&accepted, &validation.collect::<indexmap::IndexMap<_, _>>(), Action::Update).await?;
+	Ok((!parsed.is_empty()).then_some(parsed))
+}
+
+/// `{ ...accountFields, ...data }`: the hook's fields first, Better Auth's
+/// own values over them.
+fn with_account_fields(fields: Option<&Record>, data: Record) -> Record {
+	let mut out = fields.cloned().unwrap_or_default();
+	out.extend(data);
+	out
+}
+
 pub enum LinkResult {
 	Linked,
 	Failed { code: String, message: Option<String> },
@@ -558,6 +608,7 @@ pub async fn link_oauth_account(
 	account: &OAuthAccount,
 	profile: &Value,
 	scopes: &[String],
+	account_fields: Option<&Record>,
 ) -> Result<LinkResult> {
 	let mut info = user_info.clone();
 	let verified = info.get("emailVerified").and_then(parse_string_boolean).unwrap_or(false);
@@ -605,6 +656,7 @@ pub async fn link_oauth_account(
 		if !merged.is_empty() {
 			ordered.insert("scope".into(), json!(merged));
 		}
+		let ordered = with_account_fields(account_fields, ordered);
 		ctx.internal().update_account(&scope, str_field(&existing, "id").unwrap_or_default(), ordered).await?;
 	} else {
 		let mut data = Record::new();
@@ -619,6 +671,7 @@ pub async fn link_oauth_account(
 				crate::db::take(&mut data, "scope");
 			}
 		}
+		let data = with_account_fields(account_fields, data);
 		if ctx.internal().create_account(&scope, data).await?.is_none() {
 			return Ok(link_failed(UNABLE_TO_LINK_ACCOUNT));
 		}
@@ -643,6 +696,8 @@ pub struct UserInfoOptions {
 	pub disable_sign_up: bool,
 	pub override_user_info: bool,
 	pub source: Value,
+	/// From [`resolve_account_fields`].
+	pub account_fields: Option<Record>,
 }
 
 /// `handleOAuthUserInfo`: signs in the owner of the provider account,
@@ -726,7 +781,7 @@ pub async fn handle_oauth_user_info(
 							ordered.insert(k.into(), v.clone());
 						}
 					}
-					ctx.internal().link_account(&scope, ordered).await
+					ctx.internal().link_account(&scope, with_account_fields(opts.account_fields.as_ref(), ordered)).await
 				}
 				.await;
 				let created = match linked_result {
@@ -759,7 +814,8 @@ pub async fn handle_oauth_user_info(
 					source["action"] = json!("sign-in");
 					crate::validate::assert_valid_user_info(&*ctx.auth.hooks, ctx.scope(), &u, &source).await?;
 				}
-				let fresh = if ctx.auth.options.account.update_account_on_sign_in != Some(false) {
+				let update_on_sign_in = ctx.auth.options.account.update_account_on_sign_in != Some(false);
+				let fresh = if update_on_sign_in {
 					let mut f = Record::new();
 					f.insert("providerId".into(), json!(account.provider_id));
 					if let Some(t) = &account.id_token {
@@ -781,6 +837,7 @@ pub async fn handle_oauth_user_info(
 				} else {
 					Record::new()
 				};
+				let fresh = if update_on_sign_in { with_account_fields(opts.account_fields.as_ref(), fresh) } else { fresh };
 				if ctx.auth.options.account.store_account_cookie {
 					let mut c = linked.clone();
 					c.extend(fresh.clone());
@@ -838,7 +895,7 @@ pub async fn handle_oauth_user_info(
 		let image = crate::db::take(&mut rest, "image");
 		let created: Result<Option<(Record, Option<Record>)>> = async {
 			let extra = provider_profile_input(ctx, &rest, Action::Create).await?;
-			let account_data = account.record(ctx, true)?;
+			let account_data = with_account_fields(opts.account_fields.as_ref(), account.record(ctx, true)?);
 			let internal = ctx.internal().clone();
 			let source = opts.source.clone();
 			let mut new_user = Record::new();

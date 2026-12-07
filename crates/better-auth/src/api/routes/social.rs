@@ -108,12 +108,11 @@ async fn sign_in_social(ctx: &mut Ctx) -> Result<Reply> {
 			refresh_token: s("refreshToken"),
 			..Default::default()
 		};
-		let info = match provider.user_info_from_id_token(&token).await {
-			Some(r) => r?,
-			None => {
-				let input = crate::social::UserInfoInput { user: id_token.get("user").cloned(), ..Default::default() };
-				provider.get_user_info(&tokens, &input).await?
-			}
+		let info = if provider.has_user_info_from_id_token() {
+			provider.user_info_from_id_token(&token).await?
+		} else {
+			let input = crate::social::UserInfoInput { user: id_token.get("user").cloned(), ..Default::default() };
+			provider.get_user_info(&tokens, &input).await?
 		};
 		let Some(info) = info else {
 			ctx.auth.logger.error("Failed to get user info");
@@ -138,6 +137,7 @@ async fn sign_in_social(ctx: &mut Ctx) -> Result<Reply> {
 			id_token: Some(token.clone()),
 			..Default::default()
 		};
+		let account_fields = oauth::resolve_account_fields(ctx, provider.as_ref(), &tokens, &info.user).await?;
 		let request_sign_up = ctx.body.get("requestSignUp").is_some_and(crate::db::schema::truthy);
 		let handled = oauth::handle_oauth_user_info(
 			ctx,
@@ -148,6 +148,7 @@ async fn sign_in_social(ctx: &mut Ctx) -> Result<Reply> {
 				disable_sign_up: (provider.disable_implicit_sign_up() && !request_sign_up) || provider.disable_sign_up(),
 				override_user_info: false,
 				source: json!({ "method": "oauth", "oauth": { "providerId": provider_id, "profile": info.data } }),
+				account_fields,
 			},
 		)
 		.await?;
@@ -281,8 +282,19 @@ async fn callback(ctx: &mut Ctx) -> Result<Reply> {
 		return redirect_err(ctx, oauth::NO_CALLBACK_URL, None);
 	};
 	let account = OAuthAccount::from_tokens(&exchanged.provider_id, &exchanged.account_id, &exchanged.tokens);
+	let account_fields = match oauth::resolve_account_fields(ctx, provider.as_ref(), &exchanged.tokens, &exchanged.user_info).await {
+		Ok(f) => f,
+		Err(e) => {
+			if let Some(code) = e.as_api().and_then(|a| a.code().map(String::from)) {
+				let message = e.as_api().map(|a| a.message());
+				return redirect_err(ctx, &code, message.as_deref());
+			}
+			ctx.auth.logger.error_with("getAccountFields failed", e);
+			return redirect_err(ctx, oauth::UNABLE_TO_GET_USER_INFO, None);
+		}
+	};
 	if let Some(link) = data.get("link").cloned() {
-		match oauth::link_oauth_account(ctx, &link, &exchanged.user_info, &account, &exchanged.profile, &exchanged.tokens.scopes).await? {
+		match oauth::link_oauth_account(ctx, &link, &exchanged.user_info, &account, &exchanged.profile, &exchanged.tokens.scopes, account_fields.as_ref()).await? {
 			oauth::LinkResult::Linked => return Err(ctx.redirect(&callback_url).into()),
 			oauth::LinkResult::Failed { code, message } => return redirect_err(ctx, &code, message.as_deref()),
 		}
@@ -305,6 +317,7 @@ async fn callback(ctx: &mut Ctx) -> Result<Reply> {
 			disable_sign_up: (provider.disable_implicit_sign_up() && !request_sign_up) || provider.disable_sign_up(),
 			override_user_info: o.override_user_info_on_sign_in,
 			source: json!({ "method": "oauth", "oauth": { "providerId": provider.id(), "profile": exchanged.profile } }),
+			account_fields,
 		},
 	)
 	.await;

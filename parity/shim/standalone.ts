@@ -110,6 +110,9 @@ export function rustProvider(id: string, options: any): any {
 		validateAuthorizationCode: (data: unknown) => call("validateAuthorizationCode", data),
 		getUserInfo: (tokens: unknown) => call("getUserInfo", tokens),
 		accountSubject: (data: unknown) => call("accountSubject", data),
+		...(info.hasUserInfoFromIdToken
+			? { getUserInfoFromIdToken: (idToken: string) => call("getUserInfoFromIdToken", idToken) }
+			: {}),
 		...(info.canRefresh ? { refreshAccessToken: (token: string) => call("refreshAccessToken", token) } : {}),
 		...(info.canRevoke ? { revokeToken: (token: string) => call("revokeToken", token) } : {}),
 		...(info.canEndSession

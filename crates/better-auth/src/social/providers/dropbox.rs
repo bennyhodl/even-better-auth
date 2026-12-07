@@ -48,6 +48,7 @@ impl Provider for Dropbox {
 			headers: vec![],
 			body: None,
 			refuse_redirects: false,
+			plain_fetch: false,
 		}
 		.header("authorization", util::bearer(tokens));
 		let FetchResult::Data(profile) = self.0.http.fetch(request).await? else { return Ok(None) };

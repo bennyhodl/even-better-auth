@@ -146,6 +146,7 @@ fn describe_provider(p: &dyn better_auth::social::Provider) -> Value {
 		"canRevoke": p.supports_revoke(),
 		"canEndSession": p.supports_end_session(),
 		"hasIdToken": p.id_token().is_some(),
+		"hasUserInfoFromIdToken": p.has_user_info_from_id_token(),
 		"idToken": p.id_token().map(|c| {
 			let one_or_many = |v: &Vec<String>| if v.len() == 1 { json!(v[0]) } else { json!(v) };
 			json!({
@@ -307,6 +308,7 @@ impl better_auth::http_client::HttpClient for JsHttp {
 			"headers": req.headers,
 			"body": body,
 			"refuseRedirects": req.refuse_redirects,
+			"plainFetch": req.plain_fetch,
 		});
 		let out = call_js(&self.fetch, &[payload.to_string().into()]).await?;
 		if out.get("refused").and_then(Value::as_bool) == Some(true) {
@@ -560,11 +562,12 @@ impl better_auth::social::Provider for JsProvider {
 		let out = self.run("getUserInfo", vec![tokens_with(t, input)]).await?;
 		Ok(better_auth::social::UserInfo::from_json(&out))
 	}
-	async fn user_info_from_id_token(&self, id_token: &str) -> Option<Result<Option<better_auth::social::UserInfo>>> {
-		// Only providers with ID-token sign-in answer; the facade then decides.
-		let ProviderMeta::Rust(p) = &self.meta else { return None };
-		let _supported = p.user_info_from_id_token(id_token).await?;
-		Some(self.run("getUserInfoFromIdToken", vec![json!(id_token)]).await.map(|v| better_auth::social::UserInfo::from_json(&v)))
+	/// The Rust provider behind the facade decides; the facade then answers.
+	fn has_user_info_from_id_token(&self) -> bool {
+		matches!(&self.meta, ProviderMeta::Rust(p) if p.has_user_info_from_id_token())
+	}
+	async fn user_info_from_id_token(&self, id_token: &str) -> Result<Option<better_auth::social::UserInfo>> {
+		Ok(better_auth::social::UserInfo::from_json(&self.run("getUserInfoFromIdToken", vec![json!(id_token)]).await?))
 	}
 	async fn refresh_access_token(&self, refresh_token: &str) -> Result<better_auth::oauth2::Tokens> {
 		Ok(better_auth::oauth2::Tokens::from_json(&self.run("refreshAccessToken", vec![json!(refresh_token)]).await?))
@@ -623,10 +626,9 @@ async fn provider_direct(p: &Arc<dyn better_auth::social::Provider>, method: &st
 			let input = UserInfoInput { expected_id_token_nonce: s("expectedIdTokenNonce"), user: arg.get("user").cloned() };
 			p.get_user_info(&t, &input).await?.map(|i| json!({ "user": i.user, "data": i.data })).unwrap_or(Value::Null)
 		}
-		"getUserInfoFromIdToken" => match p.user_info_from_id_token(arg.as_str().unwrap_or_default()).await {
-			Some(r) => r?.map(|i| json!({ "user": i.user, "data": i.data })).unwrap_or(Value::Null),
-			None => Value::Null,
-		},
+		"getUserInfoFromIdToken" => {
+			p.user_info_from_id_token(arg.as_str().unwrap_or_default()).await?.map(|i| json!({ "user": i.user, "data": i.data })).unwrap_or(Value::Null)
+		}
 		"refreshAccessToken" => p.refresh_access_token(arg.as_str().unwrap_or_default()).await?.to_json(),
 		"revokeToken" => {
 			p.revoke_token(arg.as_str().unwrap_or_default()).await?;

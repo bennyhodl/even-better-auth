@@ -99,6 +99,10 @@ name = "typed"
 required-features = ["sqlx-sqlite", "tower"]
 
 [[test]]
+name = "social_id_token"
+required-features = ["sqlx-sqlite", "tower"]
+
+[[test]]
 name = "jwt"
 required-features = ["sqlx-sqlite", "tower"]
 

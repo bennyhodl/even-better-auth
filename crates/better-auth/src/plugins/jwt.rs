@@ -559,7 +559,8 @@ pub async fn verify_jwt(keys: &Keys<'_>, token: &str) -> Result<Option<Map<Strin
 		logger.debug(&format!("JWT verification failed: {e:?}"));
 		return Ok(None);
 	}
-	if !payload.get("sub").is_some_and(|v| !v.is_null()) || !payload.get("aud").is_some_and(|v| !v.is_null()) {
+	// `!payload.sub || !payload.aud`: an empty string fails too.
+	if !payload.get("sub").is_some_and(crate::db::schema::truthy) || !payload.get("aud").is_some_and(crate::db::schema::truthy) {
 		return Ok(None);
 	}
 	Ok(Some(payload))

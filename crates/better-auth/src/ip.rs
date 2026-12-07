@@ -28,7 +28,21 @@ pub fn is_valid_ip(ip: &str) -> bool {
 	is_ipv4(ip) || is_ipv6(ip)
 }
 
-fn expand_ipv6(ip: &str) -> Vec<String> {
+/// A trailing dotted IPv4 (`::ffff:808:127.0.0.1`) as two hex groups
+/// (`::ffff:808:7f00:1`), so every group counts as 16 bits.
+fn replace_dotted_ipv4_tail(ip: &str) -> String {
+	let start = ip.rfind(':').map_or(0, |i| i + 1);
+	let tail = &ip[start..];
+	if !is_ipv4(tail) {
+		return ip.to_string();
+	}
+	let o: Vec<u32> = tail.split('.').map(|p| p.parse().unwrap_or(0)).collect();
+	format!("{}{:x}:{:x}", &ip[..start], (o[0] << 8) | o[1], (o[2] << 8) | o[3])
+}
+
+fn expand_ipv6(input: &str) -> Vec<String> {
+	let ip = replace_dotted_ipv4_tail(input);
+	let ip = ip.as_str();
 	let pad = |g: &str| format!("{g:0>4}");
 	if let Some((l, r)) = ip.split_once("::") {
 		let left: Vec<&str> = if l.is_empty() { vec![] } else { l.split(':').collect() };

@@ -46,6 +46,7 @@ impl Provider for Github {
 				headers: request.headers,
 				body: Some(Body::Form(request.body)),
 				refuse_redirects: true,
+				plain_fetch: false,
 			})
 			.await?;
 		match res {

@@ -118,9 +118,10 @@ async fn link_social(ctx: &mut Ctx) -> Result<Reply> {
 		}
 		let s = |k: &str| id_token.get(k).and_then(Value::as_str).map(String::from);
 		let tokens = Tokens { id_token: Some(token.clone()), access_token: s("accessToken"), refresh_token: s("refreshToken"), ..Default::default() };
-		let info = match provider.user_info_from_id_token(&token).await {
-			Some(r) => r?,
-			None => provider.get_user_info(&tokens, &Default::default()).await?,
+		let info = if provider.has_user_info_from_id_token() {
+			provider.user_info_from_id_token(&token).await?
+		} else {
+			provider.get_user_info(&tokens, &Default::default()).await?
 		};
 		let Some(info) = info else {
 			ctx.auth.logger.error("Failed to get user info");
@@ -134,6 +135,7 @@ async fn link_social(ctx: &mut Ctx) -> Result<Reply> {
 			.await
 			.map_err(|_| Error::from(ApiError::from_code("UNAUTHORIZED", codes::FAILED_TO_GET_USER_INFO)))?;
 		let linked = ctx.internal().find_account_by_key(&scope, &provider_id, &account_id).await?;
+		let account_fields = oauth::resolve_account_fields(ctx, provider.as_ref(), &tokens, &info.user).await?;
 		let token_record = |ctx: &Ctx| -> Result<Record> {
 			let mut r = Record::new();
 			if let Some(t) = set_token(ctx, s("accessToken").as_deref())? {
@@ -148,7 +150,7 @@ async fn link_social(ctx: &mut Ctx) -> Result<Reply> {
 		if let Some(linked) = &linked
 			&& str_field(linked, "userId") == Some(uid.as_str())
 		{
-			let mut update = Record::new();
+			let mut update = account_fields.clone().unwrap_or_default();
 			update.insert("providerId".into(), json!(provider_id));
 			update.extend(token_record(ctx)?);
 			ctx.internal().update_account(&scope, str_field(linked, "id").unwrap_or_default(), update).await?;
@@ -169,7 +171,7 @@ async fn link_social(ctx: &mut Ctx) -> Result<Reply> {
 		{
 			return Err(ApiError::from_code("UNAUTHORIZED", codes::LINKING_DIFFERENT_EMAILS_NOT_ALLOWED).into());
 		}
-		let mut data = Record::new();
+		let mut data = account_fields.unwrap_or_default();
 		data.insert("userId".into(), json!(uid));
 		data.insert("providerId".into(), json!(provider_id));
 		data.insert("accountId".into(), json!(account_id));
