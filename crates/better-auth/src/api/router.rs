@@ -156,7 +156,7 @@ async fn route(auth: &Arc<AuthContext>, req: HttpRequest) -> Result<RawResponse>
 	}
 	let mut req = req;
 	for p in &auth.plugins {
-		match p.on_request(&req).await? {
+		match p.on_request(&auth, &req).await? {
 			Some(crate::plugins::OnRequest::Respond(r)) => return Ok(r),
 			Some(crate::plugins::OnRequest::Replace(r)) => req = r,
 			None => {}

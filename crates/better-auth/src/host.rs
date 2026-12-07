@@ -119,17 +119,23 @@ fn classify_ipv4(ip: &str) -> HostKind {
 	table.iter().find(|(p, l, _)| in_range(n, p, *l)).map(|(_, _, k)| *k).unwrap_or(HostKind::Public)
 }
 
-fn embedded_ipv4(expanded: &str, start_group: usize, xor: bool) -> Option<String> {
+/// The IPv4 held in two 16-bit groups of an expanded IPv6 address, from
+/// group `start_group`: group 1 in 6to4 (`2002:XXXX:YYYY::`), group 6 in
+/// NAT64 (`64:ff9b::XXXX:YYYY`).
+fn embedded_ipv4(expanded: &str, start_group: usize) -> Option<String> {
 	let off = start_group * 5;
 	let g1 = u32::from_str_radix(expanded.get(off..off + 4)?, 16).ok()?;
 	let g2 = u32::from_str_radix(expanded.get(off + 5..off + 9)?, 16).ok()?;
-	let mut c = (g1 << 16) | g2;
-	if xor {
-		c ^= 0xffff_ffff;
-	}
+	let c = (g1 << 16) | g2;
 	Some(format!("{}.{}.{}.{}", (c >> 24) & 0xff, (c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff))
 }
 
+/// An expanded, lowercase IPv6 address. Only global unicast `2000::/3`
+/// outside the special-purpose blocks below is `public`; everything else is
+/// `reserved` unless it has a more specific kind. The well-known NAT64
+/// prefix `64:ff9b::/96` takes the kind of its embedded IPv4, and so does a
+/// non-public IPv4 inside 6to4, so a private destination can't hide behind
+/// a syntactically public literal.
 fn classify_ipv6(e: &str) -> HostKind {
 	if e == "0000:0000:0000:0000:0000:0000:0000:0000" {
 		return HostKind::Unspecified;
@@ -145,35 +151,33 @@ fn classify_ipv6(e: &str) -> HostKind {
 	if b0 == 0xfe && b1 & 0xc0 == 0x80 {
 		return HostKind::LinkLocal;
 	}
-	if b0 == 0xfe && b1 & 0xc0 == 0xc0 {
-		return HostKind::Reserved;
-	}
 	if b0 & 0xfe == 0xfc {
 		return HostKind::Private;
 	}
-	if e.starts_with("2001:0db8:") {
+	// RFC 6052: the well-known prefix only represents global IPv4, and DNS64
+	// synthesizes it for names with only an A record.
+	if e.starts_with("0064:ff9b:0000:0000:0000:0000:") {
+		return match embedded_ipv4(e, 6) {
+			Some(v4) if classify_ipv4(&v4) == HostKind::Public => HostKind::Public,
+			_ => HostKind::Reserved,
+		};
+	}
+	if b0 & 0xe0 != 0x20 {
+		return HostKind::Reserved;
+	}
+	if e.starts_with("2001:0db8:") || e.starts_with("3fff:0") {
 		return HostKind::Documentation;
 	}
 	if e.starts_with("2001:0002:0000:") {
 		return HostKind::Benchmarking;
 	}
-	if e.starts_with("2002:") {
-		return match embedded_ipv4(e, 1, false) {
-			Some(v4) if classify_ipv4(&v4) != HostKind::Public => HostKind::Reserved,
-			_ => HostKind::Public,
-		};
-	}
-	if e.starts_with("0064:ff9b:0000:0000:0000:0000:")
-		|| e.starts_with("0064:ff9b:0001:")
-		|| e.starts_with("2001:0000:")
-		|| e.starts_with("0100:0000:0000:0000:")
-	{
+	// Teredo embeds an obfuscated client IPv4.
+	if e.starts_with("2001:0000:") {
 		return HostKind::Reserved;
 	}
-	if e.starts_with("3fff:0") {
-		return HostKind::Documentation;
-	}
-	if e.starts_with("5f00:") || e.starts_with("0000:0000:0000:0000:0000:0000:") {
+	if e.starts_with("2002:")
+		&& embedded_ipv4(e, 1).is_some_and(|v4| classify_ipv4(&v4) != HostKind::Public)
+	{
 		return HostKind::Reserved;
 	}
 	HostKind::Public

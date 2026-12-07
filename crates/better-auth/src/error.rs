@@ -164,6 +164,11 @@ impl ApiError {
 	pub fn code(&self) -> Option<&str> {
 		self.body.as_ref()?.get("code")?.as_str()
 	}
+	/// Whether this error carries `code`, from any table, a plugin crate's
+	/// included.
+	pub fn is(&self, code: ErrorCode) -> bool {
+		self.code() == Some(code.code)
+	}
 	/// The core error code, to match on:
 	/// `Some(codes::INVALID_EMAIL_OR_PASSWORD) => ...`, or a plugin's code
 	/// (`organization::codes::...`). `None` for codes outside every table
@@ -195,6 +200,8 @@ pub struct ErrorCode {
 }
 
 /// An error-code table: a `codes` module of `ErrorCode` constants and `ALL`.
+/// Plugin crates declare theirs with it too.
+#[macro_export]
 macro_rules! error_codes {
 	($(#[$doc:meta])* $($name:ident = $msg:literal,)*) => {
 		$(#[$doc])*
@@ -206,7 +213,7 @@ macro_rules! error_codes {
 		}
 	};
 }
-pub(crate) use error_codes;
+pub use crate::error_codes;
 
 /// Every table [`ApiError::error_code`] knows: the core's, then the
 /// plugins'.

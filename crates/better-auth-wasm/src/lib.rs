@@ -146,6 +146,7 @@ fn describe_provider(p: &dyn better_auth::social::Provider) -> Value {
 		"canRevoke": p.supports_revoke(),
 		"canEndSession": p.supports_end_session(),
 		"hasIdToken": p.id_token().is_some(),
+		"hasUserInfoFromIdToken": p.has_user_info_from_id_token(),
 		"idToken": p.id_token().map(|c| {
 			let one_or_many = |v: &Vec<String>| if v.len() == 1 { json!(v[0]) } else { json!(v) };
 			json!({
@@ -307,6 +308,7 @@ impl better_auth::http_client::HttpClient for JsHttp {
 			"headers": req.headers,
 			"body": body,
 			"refuseRedirects": req.refuse_redirects,
+			"plainFetch": req.plain_fetch,
 		});
 		let out = call_js(&self.fetch, &[payload.to_string().into()]).await?;
 		if out.get("refused").and_then(Value::as_bool) == Some(true) {
@@ -374,8 +376,12 @@ impl ContextOverrides {
 		if let Some(v) = &self.skip_csrf_check {
 			ctx.skip_csrf_check = better_auth::db::schema::truthy(v);
 		}
-		if let Some(s) = self.session_config.and_then(|s| s.cookie_cache_signer) {
-			ctx.session_config.cookie_cache_signer = Some(better_auth::context::CookieCacheSigner { sign: s.sign, verify: s.verify });
+		// A plugin Rust runs natively (the JWT plugin) set its own in `init`;
+		// its JavaScript side's is the same thing in JavaScript.
+		if let Some(s) = self.session_config.and_then(|s| s.cookie_cache_signer)
+			&& ctx.session_config.cookie_cache_signer.is_none()
+		{
+			ctx.session_config.cookie_cache_signer = Some(std::sync::Arc::new(better_auth::context::CallbackCookieCacheSigner { sign: s.sign, verify: s.verify }));
 		}
 	}
 }
@@ -556,11 +562,12 @@ impl better_auth::social::Provider for JsProvider {
 		let out = self.run("getUserInfo", vec![tokens_with(t, input)]).await?;
 		Ok(better_auth::social::UserInfo::from_json(&out))
 	}
-	async fn user_info_from_id_token(&self, id_token: &str) -> Option<Result<Option<better_auth::social::UserInfo>>> {
-		// Only providers with ID-token sign-in answer; the facade then decides.
-		let ProviderMeta::Rust(p) = &self.meta else { return None };
-		let _supported = p.user_info_from_id_token(id_token).await?;
-		Some(self.run("getUserInfoFromIdToken", vec![json!(id_token)]).await.map(|v| better_auth::social::UserInfo::from_json(&v)))
+	/// The Rust provider behind the facade decides; the facade then answers.
+	fn has_user_info_from_id_token(&self) -> bool {
+		matches!(&self.meta, ProviderMeta::Rust(p) if p.has_user_info_from_id_token())
+	}
+	async fn user_info_from_id_token(&self, id_token: &str) -> Result<Option<better_auth::social::UserInfo>> {
+		Ok(better_auth::social::UserInfo::from_json(&self.run("getUserInfoFromIdToken", vec![json!(id_token)]).await?))
 	}
 	async fn refresh_access_token(&self, refresh_token: &str) -> Result<better_auth::oauth2::Tokens> {
 		Ok(better_auth::oauth2::Tokens::from_json(&self.run("refreshAccessToken", vec![json!(refresh_token)]).await?))
@@ -619,10 +626,9 @@ async fn provider_direct(p: &Arc<dyn better_auth::social::Provider>, method: &st
 			let input = UserInfoInput { expected_id_token_nonce: s("expectedIdTokenNonce"), user: arg.get("user").cloned() };
 			p.get_user_info(&t, &input).await?.map(|i| json!({ "user": i.user, "data": i.data })).unwrap_or(Value::Null)
 		}
-		"getUserInfoFromIdToken" => match p.user_info_from_id_token(arg.as_str().unwrap_or_default()).await {
-			Some(r) => r?.map(|i| json!({ "user": i.user, "data": i.data })).unwrap_or(Value::Null),
-			None => Value::Null,
-		},
+		"getUserInfoFromIdToken" => {
+			p.user_info_from_id_token(arg.as_str().unwrap_or_default()).await?.map(|i| json!({ "user": i.user, "data": i.data })).unwrap_or(Value::Null)
+		}
 		"refreshAccessToken" => p.refresh_access_token(arg.as_str().unwrap_or_default()).await?.to_json(),
 		"revokeToken" => {
 			p.revoke_token(arg.as_str().unwrap_or_default()).await?;
@@ -1161,6 +1167,18 @@ fn helper_call(name: &str, a: &[Value]) -> Result<Value> {
 			let (client_id, client_secret) = better_auth::oauth2::decode_basic_credentials(&s0())?;
 			json!({ "clientId": client_id, "clientSecret": client_secret })
 		}
+		// core/oauth2/dpop
+		"parseAccessTokenAuthorization" => match better_auth::oauth2::dpop::parse_authorization(a.first().and_then(Value::as_str)) {
+			Some(auth) => json!({ "scheme": format!("{:?}", auth.scheme), "token": auth.token }),
+			None => json!({ "$undefined": true }),
+		},
+		"normalizeDpopHtu" => json!(better_auth::oauth2::dpop::normalize_htu(&s0()).map_err(Error::internal)?),
+		"deriveDpopAth" => json!(better_auth::oauth2::dpop::ath(&s0())),
+		"deriveDpopJkt" => json!(better_auth::jose::thumbprint(a.first().unwrap_or(&Value::Null)).ok_or_else(|| Error::internal("Invalid JWK"))?),
+		"getConfirmationJkt" => match better_auth::oauth2::dpop::confirmation_jkt(a.first()) {
+			Some(j) => json!(j),
+			None => json!({ "$undefined": true }),
+		},
 		"parseScopeField" => json!(better_auth::oauth2::parse_scope_field(a.first().unwrap_or(&Value::Null))),
 		"mergeScopes" => {
 			let incoming: Vec<String> = a.get(1).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
@@ -1526,6 +1544,16 @@ impl Standalone {
 		Ok(json!(list).to_string())
 	}
 
+	/// `verifyDpopProof` / `enforceDpopBinding` of `core/oauth2/dpop`, with
+	/// upstream's option names. Resolves to `{ ok }`, or `{ error: { code,
+	/// message } }` for the shim to throw as upstream's DPoP errors.
+	pub async fn dpop(&self, name: String, input_json: String) -> std::result::Result<String, JsValue> {
+		let raw: Value = serde_json::from_str(&input_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+		let input: DpopInput = better_auth::callback::with_resolver(resolver(self.invoke.clone()), || serde_json::from_value(raw))
+			.map_err(|e| JsValue::from_str(&format!("invalid input: {e}")))?;
+		Ok(dpop_call(&name, input).await.map_err(to_js)?.to_string())
+	}
+
 	/// `provider.idToken.verifyClaims(claims)`; `true` without a check.
 	#[wasm_bindgen(js_name = verifyClaims)]
 	pub fn verify_claims(&self, handle: usize, claims_json: String) -> std::result::Result<bool, JsValue> {
@@ -1533,6 +1561,97 @@ impl Standalone {
 		let p = self.built.get(handle).ok_or_else(|| JsValue::from_str("unknown provider"))?;
 		Ok(p.id_token().and_then(|c| c.verify_claims).is_none_or(|check| check(&claims)))
 	}
+}
+
+/// The options of upstream's DPoP helpers, all fields optional.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct DpopInput {
+	proof_jwt: Option<String>,
+	method: String,
+	url: String,
+	access_token: Option<String>,
+	expected_jkt: Option<String>,
+	require_ath: bool,
+	now_seconds: Option<i64>,
+	proof_max_age_seconds: Option<i64>,
+	signing_algorithms: Option<Vec<String>>,
+	/// `{ reserve }`; the shim passes milliseconds.
+	replay_store: Option<CallbackReplayStore>,
+	payload: serde_json::Map<String, Value>,
+	authorization: Option<DpopAuthorization>,
+}
+
+#[derive(serde::Deserialize)]
+struct DpopAuthorization {
+	scheme: String,
+	token: String,
+}
+
+/// A JavaScript `DpopReplayStore`.
+#[derive(serde::Deserialize)]
+struct CallbackReplayStore {
+	reserve: Callback,
+}
+
+#[async_trait::async_trait(?Send)]
+impl better_auth::oauth2::dpop::ReplayStore for CallbackReplayStore {
+	async fn reserve(&self, key: &str, expires_at: i64, now: i64) -> Result<bool> {
+		let out = self.reserve.call(vec![json!({ "key": key, "expiresAt": expires_at, "now": now })]).await?;
+		Ok(better_auth::db::schema::truthy(&out))
+	}
+}
+
+async fn dpop_call(name: &str, i: DpopInput) -> Result<Value> {
+	use better_auth::oauth2::dpop as d;
+	let store = i.replay_store.as_ref().map(|s| s as &dyn d::ReplayStore);
+	let out = match name {
+		"verifyDpopProof" => d::verify_proof(d::ProofCheck {
+			proof_jwt: i.proof_jwt.as_deref().unwrap_or_default(),
+			method: &i.method,
+			url: &i.url,
+			access_token: i.access_token.as_deref(),
+			expected_jkt: i.expected_jkt.as_deref(),
+			require_ath: i.require_ath,
+			now_seconds: i.now_seconds,
+			proof_max_age: i.proof_max_age_seconds,
+			signing_algorithms: i.signing_algorithms.as_deref(),
+			replay_store: store,
+		})
+		.await
+		.map(|p| {
+			json!({ "jwk": p.jwk, "jkt": p.jkt, "jti": p.jti, "htm": p.htm, "htu": p.htu, "iat": p.iat, "ath": p.ath, "replayKey": p.replay_key, "expiresAt": p.expires_at })
+		}),
+		"enforceDpopBinding" => {
+			let a = i.authorization.as_ref().map(|a| d::Authorization {
+				scheme: match a.scheme.as_str() {
+					"Bearer" => d::Scheme::Bearer,
+					"DPoP" => d::Scheme::DPoP,
+					_ => d::Scheme::Unknown,
+				},
+				token: a.token.clone(),
+			});
+			let a = a.unwrap_or(d::Authorization { scheme: d::Scheme::Unknown, token: String::new() });
+			d::enforce_binding(d::Binding {
+				payload: &i.payload,
+				authorization: &a,
+				proof_jwt: i.proof_jwt.as_deref(),
+				method: &i.method,
+				url: &i.url,
+				replay_store: store,
+				proof_max_age: i.proof_max_age_seconds,
+				signing_algorithms: i.signing_algorithms.as_deref(),
+			})
+			.await
+			.map(|()| Value::Null)
+		}
+		_ => return Err(Error::internal(format!("unknown DPoP helper {name}"))),
+	};
+	Ok(match out {
+		Ok(v) => json!({ "ok": v }),
+		Err(d::DpopError::Server(e)) => return Err(e),
+		Err(e) => json!({ "error": { "code": e.code(), "message": e.message() } }),
+	})
 }
 
 /// The input object of upstream's OAuth 2 helpers, all fields optional.

@@ -77,6 +77,7 @@ pub mod host;
 pub mod http_client;
 pub mod id;
 pub mod ip;
+pub mod jose;
 pub mod js;
 pub mod jwt;
 pub mod logger;

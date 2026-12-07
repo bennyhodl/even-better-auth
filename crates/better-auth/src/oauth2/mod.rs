@@ -2,6 +2,7 @@
 //! authorization URLs, code exchange, refresh, token endpoint
 //! authentication and ID token verification.
 
+pub mod dpop;
 pub mod jwks;
 
 use base64::Engine;
@@ -487,6 +488,7 @@ pub async fn post_token(http: &dyn HttpClient, endpoint: &str, req: TokenRequest
 		headers: req.headers,
 		body: Some(Body::Form(req.body)),
 		refuse_redirects: true,
+		plain_fetch: false,
 	})
 	.await
 }

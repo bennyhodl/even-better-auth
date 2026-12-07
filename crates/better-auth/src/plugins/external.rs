@@ -195,7 +195,7 @@ impl Plugin for ExternalPlugin {
 	fn id(&self) -> &str {
 		&self.id
 	}
-	async fn on_request(&self, req: &crate::api::router::HttpRequest) -> crate::error::Result<Option<super::OnRequest>> {
+	async fn on_request(&self, _auth: &crate::context::AuthContext, req: &crate::api::router::HttpRequest) -> crate::error::Result<Option<super::OnRequest>> {
 		let Some(f) = &self.on_request else { return Ok(None) };
 		let view = serde_json::json!({ "url": req.url, "method": req.method, "headers": crate::api::ctx_headers_json(&req.headers), "body": String::from_utf8_lossy(&req.body) });
 		let out = f.call(vec![view]).await?;

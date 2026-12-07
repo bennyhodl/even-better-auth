@@ -37,6 +37,7 @@ chacha20poly1305 = "0.10"
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
 p384 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+p521 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
 rsa = { version = "0.9", default-features = false, features = ["std"] }
 hkdf = "0.12"
 regex-lite = "0.1"
@@ -95,6 +96,14 @@ required-features = ["sqlx-postgres"]
 
 [[test]]
 name = "typed"
+required-features = ["sqlx-sqlite", "tower"]
+
+[[test]]
+name = "social_id_token"
+required-features = ["sqlx-sqlite", "tower"]
+
+[[test]]
+name = "jwt"
 required-features = ["sqlx-sqlite", "tower"]
 
 [[test]]

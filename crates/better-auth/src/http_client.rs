@@ -43,14 +43,18 @@ pub struct FetchRequest {
 	/// Treat an HTTP redirect as an error instead of following it
 	/// (`fetchRefusingRedirects`).
 	pub refuse_redirects: bool,
+	/// Upstream makes this request with the platform `fetch` (jose's
+	/// `createRemoteJWKSet`), not better-fetch. Only a JavaScript host can
+	/// tell the two apart.
+	pub plain_fetch: bool,
 }
 
 impl FetchRequest {
 	pub fn get(url: impl Into<String>) -> Self {
-		FetchRequest { method: "GET".into(), url: url.into(), query: vec![], headers: vec![], body: None, refuse_redirects: true }
+		FetchRequest { method: "GET".into(), url: url.into(), query: vec![], headers: vec![], body: None, refuse_redirects: true, plain_fetch: false }
 	}
 	pub fn post(url: impl Into<String>, body: Body) -> Self {
-		FetchRequest { method: "POST".into(), url: url.into(), query: vec![], headers: vec![], body: Some(body), refuse_redirects: true }
+		FetchRequest { method: "POST".into(), url: url.into(), query: vec![], headers: vec![], body: Some(body), refuse_redirects: true, plain_fetch: false }
 	}
 	pub fn header(mut self, k: &str, v: impl Into<String>) -> Self {
 		let k = k.to_lowercase();

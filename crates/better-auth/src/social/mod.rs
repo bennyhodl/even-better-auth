@@ -49,6 +49,8 @@ pub struct ProviderOptions {
 	pub get_user_info: Option<Callback>,
 	pub refresh_access_token: Option<Callback>,
 	pub map_profile_to_user: Option<Callback>,
+	/// `getAccountFields(tokens, userInfo)`: extra account columns to store.
+	pub get_account_fields: Option<Callback>,
 	pub disable_implicit_sign_up: bool,
 	pub disable_sign_up: bool,
 	pub prompt: Option<String>,
@@ -182,6 +184,9 @@ pub struct IdTokenConfig {
 	pub allow_opaque_token: bool,
 	/// Keeps fetched keys between tokens; `None` fetches them every time.
 	pub jwks_cache: Option<jwks::JwksCache>,
+	/// The keys come from jose's `createRemoteJWKSet` upstream, which uses
+	/// the platform `fetch` (other providers fetch theirs with better-fetch).
+	pub plain_fetch: bool,
 	pub verify_claims: Option<ClaimsCheck>,
 }
 
@@ -220,9 +225,15 @@ pub trait Provider: MaybeSend + MaybeSync {
 	async fn create_authorization_url(&self, req: AuthorizationRequest) -> Result<url::Url>;
 	async fn validate_authorization_code(&self, req: CodeExchange) -> Result<Option<Tokens>>;
 	async fn get_user_info(&self, tokens: &Tokens, input: &UserInfoInput) -> Result<Option<UserInfo>>;
-	/// `getUserInfoFromIdToken`; `None` when the provider has none.
-	async fn user_info_from_id_token(&self, _id_token: &str) -> Option<Result<Option<UserInfo>>> {
-		None
+	/// Whether `getUserInfoFromIdToken` exists: the user comes from the ID
+	/// token itself instead of the user info API.
+	fn has_user_info_from_id_token(&self) -> bool {
+		false
+	}
+	/// `getUserInfoFromIdToken`, called only when
+	/// [`has_user_info_from_id_token`](Self::has_user_info_from_id_token).
+	async fn user_info_from_id_token(&self, _id_token: &str) -> Result<Option<UserInfo>> {
+		Ok(None)
 	}
 	/// Whether `refreshAccessToken` exists.
 	fn can_refresh(&self) -> bool {
@@ -414,7 +425,7 @@ pub async fn verify_id_token(http: &dyn HttpClient, token: &str, cfg: &IdTokenCo
 	};
 	let payload = match (&cfg.jwks, &cfg.jwks_url) {
 		(Some(keys), _) => jwks::verify_with_jwks(token, keys, &opts).map_err(|e| Error::internal(format!("{e:?}")))?,
-		(None, Some(url)) => jwks::verify_with_jwks_url(http, token, url, &opts, cfg.jwks_cache.as_ref()).await?,
+		(None, Some(url)) => jwks::verify_with_jwks_url(http, token, url, &opts, cfg.jwks_cache.as_ref(), cfg.plain_fetch).await?,
 		(None, None) => return Err(Error::internal("no JWKS configured")),
 	};
 	if let Some(n) = nonce

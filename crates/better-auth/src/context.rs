@@ -26,15 +26,46 @@ pub struct SessionConfig {
 	pub cookie_refresh_cache: Option<i64>,
 	/// Signs and verifies `jwt` cookie-cache values in place of the secret
 	/// (a plugin's `init` sets it, e.g. JWKS-backed JWTs).
-	pub cookie_cache_signer: Option<CookieCacheSigner>,
+	pub cookie_cache_signer: Option<Arc<dyn CookieCacheSigner>>,
 }
 
-/// `cookieCacheSigner`: `sign(ctx, data, maxAge)` returns the cookie value,
-/// `verify(ctx, value)` returns `{ payload, expiresAt }` or nothing.
+/// `cookieCacheSigner`: signs a cookie-cache payload into the cookie value,
+/// and verifies one back into the payload and its expiry (milliseconds).
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+pub trait CookieCacheSigner: crate::runtime::MaybeSend + crate::runtime::MaybeSync {
+	async fn sign(&self, ctx: &crate::api::Ctx, data: &serde_json::Value, max_age: i64) -> Result<String>;
+	async fn verify(&self, ctx: &crate::api::Ctx, value: &str) -> Result<Option<(crate::db::Record, i64)>>;
+}
+
+impl std::fmt::Debug for dyn CookieCacheSigner {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.write_str("CookieCacheSigner")
+	}
+}
+
+/// A JavaScript host's `cookieCacheSigner`: `sign(ctx, data, maxAge)` and
+/// `verify(ctx, value)` returning `{ payload, expiresAt }` or nothing.
 #[derive(Debug, Clone)]
-pub struct CookieCacheSigner {
+pub struct CallbackCookieCacheSigner {
 	pub sign: crate::callback::Callback,
 	pub verify: crate::callback::Callback,
+}
+
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+impl CookieCacheSigner for CallbackCookieCacheSigner {
+	async fn sign(&self, ctx: &crate::api::Ctx, data: &serde_json::Value, max_age: i64) -> Result<String> {
+		let signed = self.sign.call(vec![ctx.external_view(), data.clone(), serde_json::json!(max_age)]).await?;
+		signed.as_str().map(String::from).ok_or_else(|| Error::internal("cookieCacheSigner.sign returned no value"))
+	}
+	async fn verify(&self, ctx: &crate::api::Ctx, value: &str) -> Result<Option<(crate::db::Record, i64)>> {
+		let verified = self.verify.call(vec![ctx.external_view(), serde_json::json!(value)]).await?;
+		let (Some(payload), Some(expires_at)) = (verified.get("payload").and_then(serde_json::Value::as_object), crate::time::to_ms(&verified["expiresAt"])) else {
+			return Ok(None);
+		};
+		Ok(Some((payload.clone(), expires_at)))
+	}
 }
 
 #[derive(Debug, Clone)]
@@ -335,6 +366,9 @@ impl AuthContext {
 		};
 		ctx.trusted_origins = ctx.compute_trusted_origins(None).await?;
 		ctx.trusted_providers = ctx.compute_trusted_providers(None).await?;
+		for p in ctx.plugins.clone() {
+			p.init(&mut ctx).await?;
+		}
 		let validate = ctx.options.advanced.database.validate_schema;
 		if !ctx.adapter.validates_schema() && validate != Some(false) {
 			let message = format!(

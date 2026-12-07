@@ -110,6 +110,9 @@ export function rustProvider(id: string, options: any): any {
 		validateAuthorizationCode: (data: unknown) => call("validateAuthorizationCode", data),
 		getUserInfo: (tokens: unknown) => call("getUserInfo", tokens),
 		accountSubject: (data: unknown) => call("accountSubject", data),
+		...(info.hasUserInfoFromIdToken
+			? { getUserInfoFromIdToken: (idToken: string) => call("getUserInfoFromIdToken", idToken) }
+			: {}),
 		...(info.canRefresh ? { refreshAccessToken: (token: string) => call("refreshAccessToken", token) } : {}),
 		...(info.canRevoke ? { revokeToken: (token: string) => call("revokeToken", token) } : {}),
 		...(info.canEndSession
@@ -148,6 +151,16 @@ export async function rustOAuth2(name: string, input: any): Promise<any> {
 	const options = typeof input?.options === "function" ? await input.options() : input?.options;
 	try {
 		return reviveDates(JSON.parse(await standalone.oauth2(name, JSON.stringify(encode({ ...input, options })))));
+	} catch (e) {
+		rethrow(e);
+	}
+}
+
+/** A DPoP helper's Rust implementation: `{ ok }` or `{ error: { code, message } }`. */
+export async function rustDpop(name: string, input: any): Promise<{ ok?: any; error?: { code: string; message: string } }> {
+	touch();
+	try {
+		return JSON.parse(await standalone.dpop(name, JSON.stringify(encode(input))));
 	} catch (e) {
 		rethrow(e);
 	}

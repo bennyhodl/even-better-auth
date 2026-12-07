@@ -537,6 +537,13 @@ export async function rustFetch(requestJson: string) {
 		: r.body?.json !== undefined && r.body
 			? r.body.json
 			: r.body?.text;
+	// What upstream fetches with the platform `fetch` (jose's
+	// `createRemoteJWKSet`), not better-fetch.
+	if (r.plainFetch) {
+		const response = await fetch(r.url, { method: r.method, headers: Object.fromEntries(r.headers) });
+		if (!response.ok) return toRust({ error: { status: response.status, statusText: response.statusText } });
+		return toRust({ data: await response.json() });
+	}
 	let redirected = false;
 	try {
 		const { data, error } = await betterFetch<any>(r.url, {
@@ -848,7 +855,9 @@ export function createBetterAuth(options: any, variant: Variant) {
 			createAuthorizationURL: async (data: unknown) => new URL(await direct(p.id, "createAuthorizationURL", [data])),
 			validateAuthorizationCode: (data: unknown) => direct(p.id, "validateAuthorizationCode", [data]),
 			getUserInfo: (tokens: unknown) => direct(p.id, "getUserInfo", [tokens]),
-			getUserInfoFromIdToken: (idToken: string) => direct(p.id, "getUserInfoFromIdToken", [idToken]),
+			...(p.hasUserInfoFromIdToken
+				? { getUserInfoFromIdToken: (idToken: string) => direct(p.id, "getUserInfoFromIdToken", [idToken]) }
+				: {}),
 			accountSubject: (data: unknown) => direct(p.id, "accountSubject", [data]),
 			...(p.canRefresh ? { refreshAccessToken: (token: string) => direct(p.id, "refreshAccessToken", [token]) } : {}),
 			...(p.canRevoke ? { revokeToken: (token: string) => direct(p.id, "revokeToken", [token]) } : {}),

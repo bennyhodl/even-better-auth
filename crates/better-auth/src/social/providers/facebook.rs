@@ -63,6 +63,7 @@ impl Provider for Facebook {
 		Some(IdTokenConfig {
 			jwks_url: Some(JWKS.into()),
 			jwks_cache: Some(self.0.jwks_cache.clone()),
+			plain_fetch: true,
 			issuer: vec!["https://www.facebook.com".into()],
 			audience: self.0.options.client_ids(),
 			algorithms: vec!["RS256".into()],

@@ -56,6 +56,16 @@ pub fn verify_with_jwk(alg: &str, jwk: &Value, input: &[u8], signature: &[u8]) -
 			let Ok(sig) = p384::ecdsa::Signature::from_slice(signature) else { return false };
 			key.verify(input, &sig).is_ok()
 		}
+		"ES512" => {
+			use p521::ecdsa::signature::Verifier;
+			let (Some(x), Some(y)) = (s("x").and_then(b64), s("y").and_then(b64)) else { return false };
+			let mut point = vec![4u8];
+			point.extend(x);
+			point.extend(y);
+			let Ok(key) = p521::ecdsa::VerifyingKey::from_sec1_bytes(&point) else { return false };
+			let Ok(sig) = p521::ecdsa::Signature::from_slice(signature) else { return false };
+			key.verify(input, &sig).is_ok()
+		}
 		"EdDSA" | "Ed25519" => {
 			use ed25519_dalek::Verifier;
 			let Some(x) = s("x").and_then(b64) else { return false };
@@ -222,8 +232,10 @@ pub struct JwksCache(std::sync::Arc<Mutex<Option<HashMap<String, CacheEntry>>>>)
 const TTL_MS: i64 = 5 * 60 * 1000;
 const REFETCH_COOLDOWN_MS: i64 = 30 * 1000;
 
-async fn fetch_jwks(http: &dyn HttpClient, url: &str) -> Result<Value> {
-	match http.fetch(FetchRequest::get(url).header("accept", "application/json")).await? {
+/// `plain_fetch`: see [`FetchRequest::plain_fetch`].
+async fn fetch_jwks(http: &dyn HttpClient, url: &str, plain_fetch: bool) -> Result<Value> {
+	let request = FetchRequest { plain_fetch, ..FetchRequest::get(url).header("accept", "application/json") };
+	match http.fetch(request).await? {
 		FetchResult::Data(d) if !d.is_null() => Ok(d),
 		FetchResult::Data(_) => Err(Error::internal("No jwks found")),
 		e => {
@@ -243,12 +255,13 @@ pub async fn verify_with_jwks_url(
 	url: &str,
 	opts: &VerifyOptions,
 	cache: Option<&JwksCache>,
+	plain_fetch: bool,
 ) -> Result<Map<String, Value>> {
 	if token.split('.').count() != 3 {
 		return Err(Error::internal("Invalid Compact JWS"));
 	}
 	let Some(cache) = cache else {
-		let jwks = fetch_jwks(http, url).await?;
+		let jwks = fetch_jwks(http, url, plain_fetch).await?;
 		return verify_with_jwks(token, &jwks, opts).map_err(|e| Error::internal(format!("{e:?}")));
 	};
 	let cache = &cache.0;
@@ -278,7 +291,7 @@ pub async fn verify_with_jwks_url(
 	};
 	let jwks = match cached {
 		None => {
-			let j = fetch_jwks(http, url).await?;
+			let j = fetch_jwks(http, url, plain_fetch).await?;
 			store(&j, false);
 			j
 		}
@@ -289,7 +302,7 @@ pub async fn verify_with_jwks_url(
 			if known || !can_refetch() {
 				c
 			} else {
-				let j = fetch_jwks(http, url).await?;
+				let j = fetch_jwks(http, url, plain_fetch).await?;
 				store(&j, true);
 				j
 			}
@@ -298,7 +311,7 @@ pub async fn verify_with_jwks_url(
 	match verify_with_jwks(token, &jwks, opts) {
 		Ok(p) => Ok(p),
 		Err(e @ (VerifyError::NoMatchingKey | VerifyError::SignatureFailed)) if kid.is_none() && can_refetch() => {
-			let j = fetch_jwks(http, url).await?;
+			let j = fetch_jwks(http, url, plain_fetch).await?;
 			store(&j, true);
 			verify_with_jwks(token, &j, opts).map_err(|_| Error::internal(format!("{e:?}")))
 		}
