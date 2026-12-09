@@ -269,6 +269,8 @@ pub struct ChangeEmailConfirmation<U = Extra> {
 #[serde(rename_all = "camelCase")]
 pub struct NewUser<X = Extra> {
 	pub email: String,
+	/// A create may leave it out; the column then defaults to `false`.
+	#[serde(default)]
 	pub email_verified: bool,
 	pub name: String,
 	#[serde(default)]
