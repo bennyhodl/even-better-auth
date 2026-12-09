@@ -9,6 +9,7 @@ mod ctx;
 pub mod external;
 pub mod middleware;
 pub mod oauth;
+pub mod openapi;
 pub mod router;
 pub mod routes;
 pub mod session;
@@ -73,6 +74,10 @@ pub struct Endpoint {
 	pub clone_request: bool,
 	pub no_store: bool,
 	pub allowed_media_types: Option<&'static [&'static str]>,
+	/// `metadata.openapi` upstream, as that JSON: `operationId`,
+	/// `description`, `tags`, `parameters`, `requestBody`, `responses`. The
+	/// open-api plugin documents the endpoint from it and from the schemas.
+	pub openapi: Option<fn() -> Value>,
 	pub middleware: &'static [Middleware],
 	pub handler: Handler,
 	/// Set for endpoints implemented outside Rust; `handler` is then
@@ -96,6 +101,7 @@ impl Endpoint {
 			clone_request: false,
 			no_store: false,
 			allowed_media_types: None,
+			openapi: None,
 			middleware: &[],
 			handler,
 			external: None,

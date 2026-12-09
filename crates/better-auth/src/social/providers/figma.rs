@@ -53,7 +53,7 @@ impl Provider for Figma {
 	fn can_refresh(&self) -> bool {
 		true
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<Tokens> {
+	async fn refresh_access_token(&self, refresh_token: &str, _ctx: &Value) -> Result<Tokens> {
 		util::refresh_with(&self.0, TOKEN_ENDPOINT, refresh_token, TokenEndpointAuth::Basic, vec![]).await
 	}
 

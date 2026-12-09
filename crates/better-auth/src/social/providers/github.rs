@@ -35,19 +35,8 @@ impl Provider for Github {
 	async fn validate_authorization_code(&self, req: CodeExchange) -> Result<Option<Tokens>> {
 		let call = self.0.token_call(TOKEN_ENDPOINT);
 		let request = oauth2::authorization_code_request(&call, &req.code, req.code_verifier.as_deref(), &req.redirect_uri, None).await?;
-		let res = self
-			.0
-			.http
-			.fetch(FetchRequest {
-				method: "POST".into(),
-				url: TOKEN_ENDPOINT.into(),
-				query: vec![],
-				headers: request.headers,
-				body: Some(Body::Form(request.body)),
-				refuse_redirects: true,
-				plain_fetch: false,
-			})
-			.await?;
+		let res =
+			self.0.http.fetch(FetchRequest { headers: request.headers, ..FetchRequest::post(TOKEN_ENDPOINT, Body::Form(request.body)) }).await?;
 		match res {
 			FetchResult::Data(d) if d.get("error").is_none() => Ok(Some(oauth2::get_oauth2_tokens(&d))),
 			FetchResult::Data(d) => {
@@ -64,7 +53,7 @@ impl Provider for Github {
 	fn can_refresh(&self) -> bool {
 		true
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<Tokens> {
+	async fn refresh_access_token(&self, refresh_token: &str, _ctx: &Value) -> Result<Tokens> {
 		self.0.refresh(TOKEN_ENDPOINT, refresh_token).await
 	}
 

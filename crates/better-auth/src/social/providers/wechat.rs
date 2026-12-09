@@ -28,7 +28,9 @@ impl WeChat {
 		let result = self.0.http.fetch(request).await?;
 		let (data, error_message) = match &result {
 			FetchResult::Data(d) => (Some(d), None),
-			FetchResult::Error { .. } => (None, result.error_json().and_then(|e| e.get("message").and_then(Value::as_str).map(String::from))),
+			FetchResult::Error { .. } | FetchResult::Redirect { .. } => {
+				(None, result.error_json().and_then(|e| e.get("message").and_then(Value::as_str).map(String::from)))
+			}
 		};
 		let errcode = data.and_then(|d| d.get("errcode")).is_some_and(super::truthy);
 		match data {
@@ -120,7 +122,7 @@ impl Provider for WeChat {
 	fn can_refresh(&self) -> bool {
 		true
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<Tokens> {
+	async fn refresh_access_token(&self, refresh_token: &str, _ctx: &Value) -> Result<Tokens> {
 		if let Some(f) = &self.0.options.refresh_access_token {
 			return Ok(Tokens::from_json(&f.call(vec![json!(refresh_token)]).await?));
 		}

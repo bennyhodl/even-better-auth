@@ -94,10 +94,6 @@ fn session_token_cookie(ctx: &Ctx, name: String) -> AuthCookie {
 	AuthCookie { name, attributes: ctx.auth.cookies.session_token.attributes.clone() }
 }
 
-fn session_token_body() -> crate::validation::Schema {
-	v::object(vec![("sessionToken", v::string())])
-}
-
 async fn list_device_sessions(ctx: &mut Ctx) -> Result<Reply> {
 	if ctx.header("cookie").is_none() {
 		return ctx.json(json!([]));
@@ -232,13 +228,15 @@ impl Plugin for MultiSession {
 			},
 			Endpoint {
 				require_headers: true,
-				body: Some(session_token_body),
+				body: Some(|| v::object(vec![("sessionToken", v::describe(v::string(), "The session token to set as active"))])),
+				openapi: Some(|| crate::api::openapi::metadata("multi-session", "setActiveSession")),
 				..Endpoint::new("setActiveSession", "/multi-session/set-active", &["POST"], |ctx| boxed(set_active_session(ctx)))
 			},
 			Endpoint {
 				require_headers: true,
-				body: Some(session_token_body),
+				body: Some(|| v::object(vec![("sessionToken", v::describe(v::string(), "The session token to revoke"))])),
 				middleware: &[session_middleware],
+				openapi: Some(|| crate::api::openapi::metadata("multi-session", "revokeDeviceSession")),
 				..Endpoint::new("revokeDeviceSession", "/multi-session/revoke", &["POST"], |ctx| boxed(revoke_device_session(ctx)))
 			},
 		]

@@ -30,6 +30,7 @@ import {
 	sessionMiddleware,
 } from "../../upstream/better-auth/packages/better-auth/src/api/routes/session";
 import { rust } from "./helpers";
+import { schemaDoc } from "./schema-doc";
 import { Auth, coreEndpoints, touch } from "./wasm";
 
 /** better-call's `kAPIErrorHeaderSymbol`: an APIError's accumulated headers. */
@@ -51,6 +52,10 @@ export function stash(e: unknown): unknown {
 	const err = new Error(e.message);
 	err.name = e.name;
 	(err as any).__thrown = id;
+	// What identifies a database error to Rust (`db::ERROR_IDENTIFIERS`).
+	for (const key of ["code", "errcode", "errno", "number"]) {
+		if ((e as any)[key] !== undefined) (err as any)[key] = (e as any)[key];
+	}
 	return err;
 }
 /** The original of a stashed error, or `e`. */
@@ -186,6 +191,7 @@ export function toRust(value: unknown): string {
 		const raw = (this as Record<string, unknown>)[key];
 		if (raw instanceof Date) return raw.toISOString();
 		if (raw instanceof Headers) return [...raw.entries()];
+		if (raw instanceof Request) return { url: raw.url, method: raw.method, headers: [...raw.headers.entries()] };
 		if (typeof v === "bigint") return Number(v);
 		return v;
 	}) ?? "";
@@ -319,10 +325,14 @@ function encodeOptions(options: Record<string, unknown>, registry: Registry, mak
 					requireRequest: o.requireRequest,
 					disableBody: o.disableBody,
 					cloneRequest: o.cloneRequest,
+					// For the open-api plugin, which documents the endpoint in Rust.
+					bodySchema: schemaDoc(o.body),
+					querySchema: schemaDoc(o.query),
 					metadata: {
 						SERVER_ONLY: meta.SERVER_ONLY,
 						allowedMediaTypes: meta.allowedMediaTypes,
 						noStore: meta.noStore,
+						openapi: meta.openapi,
 					},
 				},
 			},
@@ -544,28 +554,34 @@ export async function rustFetch(requestJson: string) {
 		if (!response.ok) return toRust({ error: { status: response.status, statusText: response.statusText } });
 		return toRust({ data: await response.json() });
 	}
-	let redirected = false;
+	// A redirect not followed: refused, or (`manualRedirects`) handed back
+	// with its `Location` for Rust to follow.
+	let redirect: { status: number; location: string | null } | undefined;
+	const stopped = () => JSON.stringify(r.manualRedirects ? { redirect } : { refused: true });
 	try {
 		const { data, error } = await betterFetch<any>(r.url, {
 			method: r.method,
 			...(r.query?.length ? { query: Object.fromEntries(r.query) } : {}),
 			headers: Object.fromEntries(r.headers),
 			...(body !== undefined ? { body } : {}),
-			...(r.refuseRedirects
+			...(r.timeoutMs ? { signal: AbortSignal.timeout(r.timeoutMs) } : {}),
+			...(r.refuseRedirects || r.manualRedirects
 				? {
 						redirect: "manual",
-						onError(context: { response: Response }) {
-							if (context.response.type === "opaqueredirect" || REDIRECT_STATUSES.has(context.response.status)) {
-								redirected = true;
+						onError({ response }: { response: Response }) {
+							const { status } = response;
+							const redirects = r.manualRedirects ? status >= 300 && status < 400 : REDIRECT_STATUSES.has(status);
+							if (response.type === "opaqueredirect" || redirects) {
+								redirect = { status, location: response.headers.get("location") };
 							}
 						},
 					}
 				: {}),
 		} as any);
-		if (redirected) return JSON.stringify({ refused: true });
+		if (redirect) return stopped();
 		return toRust(error ? { error } : { data: data ?? null });
 	} catch (e) {
-		if (redirected) return JSON.stringify({ refused: true });
+		if (redirect) return stopped();
 		throw e;
 	}
 }
@@ -715,6 +731,7 @@ export function createBetterAuth(options: any, variant: Variant) {
 	const registry: Registry = new Map();
 	let contextBase: any = null;
 	const makeContext: ContextFactory = (view: any) => {
+		syncProviders();
 		const ctx = fromRust({ $ctx: view });
 		const returned = view.returned?.json !== undefined
 			? reviveDates(view.returned.json)
@@ -758,6 +775,12 @@ export function createBetterAuth(options: any, variant: Variant) {
 	// providers; the Rust server calls through them, so replacing a method
 	// (as tests do) takes effect.
 	let socialProviders: any[] = [];
+	/**
+	 * Gives the Rust providers that have no facade yet one: all of them when
+	 * a server is built, after the providers JS supplied; later the ones the
+	 * server gained while running, which it lists first.
+	 */
+	let syncProviders = () => {};
 	/** Builds the Rust server for `opts` over `adapter`. */
 	const build = async (opts: any, adapter: any, overrides: Record<string, unknown> = {}, hosts: any[] = []) => {
 		// Building the Rust server (options, providers, context) is Rust work.
@@ -845,9 +868,10 @@ export function createBetterAuth(options: any, variant: Variant) {
 				throw err;
 			}
 		};
-		const facades = JSON.parse(auth.providers()).map((p: any) => ({
+		const makeFacade = (p: any) => ({
 			id: p.id,
 			name: p.name,
+			issuer: p.issuer ?? undefined,
 			options: opts.socialProviders?.[p.id],
 			callbackPath: p.callbackPath,
 			requiresIdTokenNonce: p.requiresIdTokenNonce || undefined,
@@ -859,7 +883,9 @@ export function createBetterAuth(options: any, variant: Variant) {
 				? { getUserInfoFromIdToken: (idToken: string) => direct(p.id, "getUserInfoFromIdToken", [idToken]) }
 				: {}),
 			accountSubject: (data: unknown) => direct(p.id, "accountSubject", [data]),
-			...(p.canRefresh ? { refreshAccessToken: (token: string) => direct(p.id, "refreshAccessToken", [token]) } : {}),
+			...(p.canRefresh
+				? { refreshAccessToken: (token: string, ctx?: unknown) => direct(p.id, "refreshAccessToken", [token, ctx]) }
+				: {}),
 			...(p.canRevoke ? { revokeToken: (token: string) => direct(p.id, "revokeToken", [token]) } : {}),
 			...(p.canEndSession
 				? {
@@ -869,9 +895,19 @@ export function createBetterAuth(options: any, variant: Variant) {
 						},
 					}
 				: {}),
-		}));
-		for (const f of facades) rustFacades.add(f);
-		socialProviders = [...hosts, ...facades];
+		});
+		const list: any[] = [...hosts];
+		let described = 0;
+		syncProviders = () => {
+			const all = JSON.parse(auth.providers());
+			const fresh = all.slice(0, all.length - described).map(makeFacade);
+			for (const f of fresh) rustFacades.add(f);
+			if (described === 0) list.push(...fresh);
+			else list.unshift(...fresh);
+			described = all.length;
+		};
+		syncProviders();
+		socialProviders = list;
 		return { auth, adapter, options: opts, overrides, db };
 	};
 	/** `$context`: Rust's context values plus JS facades over the server. */
@@ -974,13 +1010,17 @@ export function createBetterAuth(options: any, variant: Variant) {
 			internalAdapterFor,
 			password,
 			socialProviders,
+			createAuthCookie: (name: string, attributes?: Record<string, unknown>) =>
+				JSON.parse(auth.createAuthCookie(name, JSON.stringify(attributes ?? {}))),
 			...overrides,
 		};
 	};
 	type Built = Awaited<ReturnType<typeof build>>;
 	const ready = (async () => {
 		const built = await build(options, await variant.getAdapter(options));
-		const inits = (options.plugins ?? []).filter((p: any) => typeof p.init === "function");
+		// A plugin the Rust server runs whole did its `init` there.
+		const complete = new Set<string>(JSON.parse(built.auth.completePlugins()));
+		const inits = (options.plugins ?? []).filter((p: any) => typeof p.init === "function" && !complete.has(p.id));
 		if (inits.length === 0) return built;
 		// `runPluginInit`: each init sees the context and may return options to
 		// merge and context fields to replace; the server is then rebuilt with
@@ -1137,18 +1177,26 @@ export function createBetterAuth(options: any, variant: Variant) {
 		for (const [key, e] of Object.entries<any>(plugin?.endpoints ?? {})) register(key, e?.path, e?.options);
 	}
 
-	const $context = ready.then((built) => {
+	const context = ready.then((built) => {
 		contextBase = facade(built);
 		return contextBase;
 	});
-	$context.catch(() => {});
+	context.catch(() => {});
 
 	const instance = {
 		handler,
 		fetch: handler,
 		api,
 		options,
-		$context,
+		/** The context, its `socialProviders` as the server has them now. */
+		get $context() {
+			const current = context.then((value) => {
+				syncProviders();
+				return value;
+			});
+			current.catch(() => {});
+			return current;
+		},
 		$ERROR_CODES: BASE_ERROR_CODES,
 	};
 	return instance;

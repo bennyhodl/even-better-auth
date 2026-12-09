@@ -116,7 +116,7 @@ fn bearer(tokens: &Tokens) -> String {
 
 /// `createPlaceholderEmail`: `<identifier>@<namespace>.placeholder.invalid`,
 /// rejected when `z.email()` would reject it.
-fn placeholder_email(identifier: &Value, namespace: &str) -> Result<String> {
+pub(crate) fn placeholder_email(identifier: &Value, namespace: &str) -> Result<String> {
 	let id = js_str(identifier);
 	let segment_ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "_'+-".contains(c));
 	let valid = id.split('.').all(segment_ok) && !id.ends_with('\'');

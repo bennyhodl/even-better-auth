@@ -28,7 +28,7 @@ impl Provider for Naver {
 	fn can_refresh(&self) -> bool {
 		true
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<Tokens> {
+	async fn refresh_access_token(&self, refresh_token: &str, _ctx: &Value) -> Result<Tokens> {
 		self.0.refresh(TOKEN_ENDPOINT, refresh_token).await
 	}
 

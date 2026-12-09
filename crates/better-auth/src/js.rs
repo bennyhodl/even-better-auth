@@ -22,6 +22,11 @@ pub fn string(v: &Value) -> String {
 		Value::Null => "null".into(),
 		Value::Array(a) => a.iter().map(|x| if x.is_null() { String::new() } else { string(x) }).collect::<Vec<_>>().join(","),
 		Value::Object(_) => "[object Object]".into(),
+		// JavaScript has one number type: a whole float prints as an integer.
+		Value::Number(n) => match n.as_f64() {
+			Some(f) if n.is_f64() && f.fract() == 0.0 && f.abs() < 1e21 => format!("{:.0}", f + 0.0),
+			_ => n.to_string(),
+		},
 		other => other.to_string(),
 	}
 }
@@ -45,5 +50,7 @@ mod tests {
 		assert_eq!(string(&json!([1, null, "a"])), "1,,a");
 		assert_eq!(string(&json!({ "a": 1 })), "[object Object]");
 		assert_eq!(string(&json!(42)), "42");
+		assert_eq!(string(&json!(2601.0)), "2601", "a driver's error number read as a float");
+		assert_eq!(string(&json!(1.5)), "1.5");
 	}
 }

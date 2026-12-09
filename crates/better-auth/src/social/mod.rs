@@ -7,6 +7,9 @@
 
 mod providers;
 
+pub(crate) use self::providers::placeholder_email;
+pub use providers::IDS as PROVIDER_IDS;
+
 /// Builds one provider by id (`google`, `github`, ...): `None` for an unknown
 /// id, an error when its options are invalid (upstream's factory throws).
 pub fn create_provider(id: &str, base: Base) -> Result<Option<Arc<dyn Provider>>> {
@@ -187,6 +190,8 @@ pub struct IdTokenConfig {
 	/// The keys come from jose's `createRemoteJWKSet` upstream, which uses
 	/// the platform `fetch` (other providers fetch theirs with better-fetch).
 	pub plain_fetch: bool,
+	/// Headers sent with the key set request, for a key set behind a gate.
+	pub jwks_headers: Vec<(String, String)>,
 	pub verify_claims: Option<ClaimsCheck>,
 }
 
@@ -239,7 +244,10 @@ pub trait Provider: MaybeSend + MaybeSync {
 	fn can_refresh(&self) -> bool {
 		self.options().refresh_access_token.is_some()
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<Tokens> {
+	/// `refreshAccessToken(refreshToken, ctx)`. `ctx` is the endpoint context
+	/// the refresh runs in ([`Ctx::view`](crate::api::Ctx::view)), for a
+	/// provider whose refresh depends on the request (`OAuthRefreshContext`).
+	async fn refresh_access_token(&self, refresh_token: &str, _ctx: &Value) -> Result<Tokens> {
 		match &self.options().refresh_access_token {
 			Some(f) => Ok(Tokens::from_json(&f.call(vec![json!(refresh_token)]).await?)),
 			None => Err(Error::internal("refreshAccessToken is not supported")),
@@ -429,7 +437,10 @@ pub async fn verify_id_token(http: &SharedHttp, token: &str, cfg: &IdTokenConfig
 	};
 	let payload = match (&cfg.jwks, &cfg.jwks_url) {
 		(Some(keys), _) => jwks::verify_with_jwks(token, keys, &opts)?.payload,
-		(None, Some(url)) => jwks::verify_with_jwks_url(http, token, url, &opts, cfg.jwks_cache.as_ref(), cfg.plain_fetch).await?,
+		(None, Some(url)) => {
+			let fetch = jwks::KeySetFetch { cache: cfg.jwks_cache.as_ref(), plain_fetch: cfg.plain_fetch, headers: &cfg.jwks_headers };
+			jwks::verify_with_jwks_url(http, token, url, &opts, fetch).await?
+		}
 		(None, None) => return Err(Error::internal("no JWKS configured")),
 	};
 	if let Some(n) = nonce
@@ -443,6 +454,32 @@ pub async fn verify_id_token(http: &SharedHttp, token: &str, cfg: &IdTokenConfig
 		return Err(Error::internal("ID token claims were rejected"));
 	}
 	Ok(payload)
+}
+
+/// `ctx.socialProviders`: the providers sign-in can use, first match by id.
+/// Clones share the list, so a provider a plugin adds while the server runs
+/// (generic OAuth, once a provider's discovery succeeds) is there for every
+/// later request.
+#[derive(Clone, Default)]
+pub struct Providers(Arc<std::sync::RwLock<Vec<Arc<dyn Provider>>>>);
+
+impl Providers {
+	pub fn new(list: Vec<Arc<dyn Provider>>) -> Self {
+		Providers(Arc::new(std::sync::RwLock::new(list)))
+	}
+	pub fn list(&self) -> Vec<Arc<dyn Provider>> {
+		self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+	}
+	pub fn get(&self, id: &str) -> Option<Arc<dyn Provider>> {
+		self.0.read().unwrap_or_else(|e| e.into_inner()).iter().find(|p| p.id() == id).cloned()
+	}
+	/// Puts `providers` ahead of the ones already there.
+	pub fn prepend(&self, providers: Vec<Arc<dyn Provider>>) {
+		self.0.write().unwrap_or_else(|e| e.into_inner()).splice(0..0, providers);
+	}
+	pub fn replace(&self, list: Vec<Arc<dyn Provider>>) {
+		*self.0.write().unwrap_or_else(|e| e.into_inner()) = list;
+	}
 }
 
 /// Builds the configured providers, `createAuthContext`'s provider list.

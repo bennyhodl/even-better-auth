@@ -22,6 +22,8 @@ pub enum Schema {
 	},
 	/// `z.coerce.number()`.
 	CoerceNumber,
+	/// `z.coerce.string()`: JS `String(value)`.
+	CoerceString,
 	Any,
 	Array(Box<Schema>),
 	Enum(&'static [&'static str]),
@@ -35,6 +37,9 @@ pub enum Schema {
 	Literal(Value),
 	/// `z.record(z.string(), schema)`.
 	Record(Box<Schema>),
+	/// `z.record(key, value)`, for a key schema that is more than
+	/// `z.string()`.
+	KeyedRecord(Box<Schema>, Box<Schema>),
 	Optional(Box<Schema>),
 	Nullable(Box<Schema>),
 	/// Either schema; the first that passes wins.
@@ -42,6 +47,13 @@ pub enum Schema {
 	/// The schema, then a check on the parsed value: `Some(message)` is an
 	/// issue (zod's `.min()`, `.regex()`, `.int()`).
 	Refine(Box<Schema>, fn(&Value) -> Option<&'static str>),
+	/// The schema with zod's `.meta({ description })`. It validates as the
+	/// schema does; the open-api plugin prints the description.
+	Described(Box<Schema>, &'static str),
+	/// `a.and(b)`: both must pass, and their object outputs merge.
+	And(Box<Schema>, Box<Schema>),
+	/// `z.xor([...])`: exactly one option passes.
+	Xor(Vec<Schema>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -80,9 +92,21 @@ pub fn nullable(s: Schema) -> Schema {
 pub fn array(s: Schema) -> Schema {
 	Schema::Array(Box::new(s))
 }
+/// `s.meta({ description })`.
+pub fn describe(s: Schema, description: &'static str) -> Schema {
+	Schema::Described(Box::new(s), description)
+}
+/// `a.and(b)`.
+pub fn and(a: Schema, b: Schema) -> Schema {
+	Schema::And(Box::new(a), Box::new(b))
+}
 /// `z.record(z.string(), s)`.
 pub fn record(s: Schema) -> Schema {
 	Schema::Record(Box::new(s))
+}
+/// `z.record(key, value)`.
+pub fn keyed_record(key: Schema, value: Schema) -> Schema {
+	Schema::KeyedRecord(Box::new(key), Box::new(value))
 }
 pub fn object(fields: Vec<(&'static str, Schema)>) -> Schema {
 	Schema::Object { fields, loose: false }
@@ -139,8 +163,53 @@ pub fn is_email(s: &str) -> bool {
 			.all(|l| l.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
 }
 
+/// zod's `mergeValues` for an intersection of objects: the keys of both.
+fn merge(a: Value, b: Value) -> Value {
+	match (a, b) {
+		(Value::Object(mut a), Value::Object(b)) => {
+			for (k, v) in b {
+				let merged = match a.get(&k) {
+					Some(shared) => merge(shared.clone(), v),
+					None => v,
+				};
+				a.insert(k, merged);
+			}
+			Value::Object(a)
+		}
+		(a, _) => a,
+	}
+}
+
 fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mut Vec<Issue>) -> Option<Value> {
 	match schema {
+		Schema::And(a, b) => {
+			let before = issues.len();
+			let left = check(a, v, path, issues);
+			let right = check(b, v, path, issues);
+			if issues.len() > before {
+				return None;
+			}
+			match (left, right) {
+				(Some(l), Some(r)) => Some(merge(l, r)),
+				(l, r) => l.or(r),
+			}
+		}
+		Schema::Xor(options) => {
+			let mut matched = vec![];
+			for o in options {
+				let mut local = vec![];
+				let r = check(o, v, path, &mut local);
+				if local.is_empty() {
+					matched.push(r);
+				}
+			}
+			if matched.len() == 1 {
+				return matched.pop().flatten();
+			}
+			let message = if matched.is_empty() { "Invalid input" } else { "Invalid input: more than one option matched" };
+			issues.push(Issue { path: path.clone(), message: message.into() });
+			None
+		}
 		Schema::Optional(inner) => match v {
 			None => None,
 			Some(_) => check(inner, v, path, issues),
@@ -149,6 +218,7 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 			Some(Value::Null) => Some(Value::Null),
 			_ => check(inner, v, path, issues),
 		},
+		Schema::Described(inner, _) => check(inner, v, path, issues),
 		Schema::Any => v.cloned(),
 		Schema::String { min, max, format } => {
 			let Some(Value::String(s)) = v else {
@@ -212,6 +282,7 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 				}
 			}
 		}
+		Schema::CoerceString => Some(Value::String(v.map(crate::js::string).unwrap_or_else(|| "undefined".into()))),
 		Schema::Enum(options) => match v {
 			Some(Value::String(s)) if options.contains(&s.as_str()) => v.cloned(),
 			_ => {
@@ -233,21 +304,8 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 			}
 			Some(Value::Array(out))
 		}
-		Schema::Record(inner) => {
-			let Some(Value::Object(m)) = v else {
-				issues.push(expected(path, "record", v));
-				return None;
-			};
-			let mut out = Map::new();
-			for (k, val) in m {
-				path.push(k.clone());
-				if let Some(x) = check(inner, Some(val), path, issues) {
-					out.insert(k.clone(), x);
-				}
-				path.pop();
-			}
-			Some(Value::Object(out))
-		}
+		Schema::Record(inner) => check_record(None, inner, v, path, issues),
+		Schema::KeyedRecord(key, inner) => check_record(Some(key), inner, v, path, issues),
 		Schema::Object { fields, loose } => {
 			let Some(Value::Object(m)) = v else {
 				issues.push(expected(path, "object", v));
@@ -323,6 +381,30 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 			None
 		}
 	}
+}
+
+/// A record: every value against `inner`, and with a `key` schema every key
+/// against it. zod drops an entry whose key fails.
+fn check_record(key: Option<&Schema>, inner: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mut Vec<Issue>) -> Option<Value> {
+	let Some(Value::Object(m)) = v else {
+		issues.push(expected(path, "record", v));
+		return None;
+	};
+	let mut out = Map::new();
+	for (k, val) in m {
+		path.push(k.clone());
+		let mut key_issues = vec![];
+		if let Some(key) = key {
+			check(key, Some(&Value::String(k.clone())), path, &mut key_issues);
+		}
+		if !key_issues.is_empty() {
+			issues.push(Issue { path: path.clone(), message: "Invalid key in record".into() });
+		} else if let Some(x) = check(inner, Some(val), path, issues) {
+			out.insert(k.clone(), x);
+		}
+		path.pop();
+	}
+	Some(Value::Object(out))
 }
 
 /// Validates `value`, returning the parsed value (unknown keys stripped)

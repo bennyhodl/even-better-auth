@@ -11,39 +11,62 @@ use crate::social::{AuthorizationRequest, supports_id_token_sign_in, verify_prov
 use crate::url::append_query_params;
 use crate::validation::{self as v, Schema};
 
-fn additional_params() -> Schema {
-	v::optional(Schema::Record(Box::new(v::string())))
+pub(super) fn additional_params() -> Schema {
+	v::optional(v::describe(
+		v::record(v::string()),
+		"Extra query parameters to append to the provider authorization URL (e.g. Cognito identity_provider, Google hd).",
+	))
+}
+
+/// `SocialProviderListEnum`: a known provider's id, or any other string.
+pub(super) fn provider() -> Schema {
+	Schema::Union(vec![Schema::Enum(crate::social::PROVIDER_IDS), v::string()])
 }
 
 pub fn sign_in_social_body() -> Schema {
 	v::object(vec![
-		("callbackURL", v::optional(v::string())),
+		("callbackURL", v::optional(v::describe(v::string(), "Callback URL to redirect to after the user has signed in"))),
 		("newUserCallbackURL", v::optional(v::string())),
-		("errorCallbackURL", v::optional(v::string())),
-		("provider", v::string()),
-		("disableRedirect", v::optional(v::boolean())),
+		("errorCallbackURL", v::optional(v::describe(v::string(), "Callback URL to redirect to if an error happens"))),
+		("provider", provider()),
+		(
+			"disableRedirect",
+			v::optional(v::describe(v::boolean(), "Disable automatic redirection to the provider. Useful for handling the redirection yourself")),
+		),
 		(
 			"idToken",
 			v::optional(v::object(vec![
-				("token", v::string()),
-				("nonce", v::optional(v::string())),
-				("accessToken", v::optional(v::string())),
-				("refreshToken", v::optional(v::string())),
-				("expiresAt", v::optional(v::number())),
+				("token", v::describe(v::string(), "ID token from the provider")),
+				("nonce", v::optional(v::describe(v::string(), "Nonce used to generate the token"))),
+				("accessToken", v::optional(v::describe(v::string(), "Access token from the provider"))),
+				("refreshToken", v::optional(v::describe(v::string(), "Refresh token from the provider"))),
+				("expiresAt", v::optional(v::describe(v::number(), "Expiry date of the token"))),
 				(
 					"user",
-					v::optional(v::object(vec![
-						("name", v::optional(v::object(vec![("firstName", v::optional(v::string())), ("lastName", v::optional(v::string()))]))),
-						("email", v::optional(v::string())),
-					])),
+					v::optional(v::describe(
+						v::object(vec![
+							("name", v::optional(v::object(vec![("firstName", v::optional(v::string())), ("lastName", v::optional(v::string()))]))),
+							("email", v::optional(v::string())),
+						]),
+						"The user object from the provider. Only available for some providers like Apple.",
+					)),
 				),
 			])),
 		),
-		("scopes", v::optional(v::array(v::string()))),
-		("requestSignUp", v::optional(v::boolean())),
-		("loginHint", v::optional(v::string())),
+		(
+			"scopes",
+			v::optional(v::describe(
+				v::array(v::string()),
+				"Array of scopes to request from the provider. This will override the default scopes passed.",
+			)),
+		),
+		(
+			"requestSignUp",
+			v::optional(v::describe(v::boolean(), "Explicitly request sign-up. Useful when disableImplicitSignUp is true for this provider")),
+		),
+		("loginHint", v::optional(v::describe(v::string(), "The login hint to use for the authorization code request"))),
 		("additionalParams", additional_params()),
-		("additionalData", v::optional(Schema::Record(Box::new(v::any())))),
+		("additionalData", v::describe(v::optional(v::record(v::any())), "Additional data to be passed through the OAuth flow")),
 	])
 }
 
@@ -65,6 +88,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 		Endpoint {
 			operation_id: Some("socialSignIn"),
 			body: Some(sign_in_social_body),
+			openapi: Some(|| crate::api::openapi::metadata("core", "signInSocial")),
 			..Endpoint::new("signInSocial", "/sign-in/social", &["POST"], |ctx| boxed(sign_in_social(ctx)))
 		},
 		Endpoint {

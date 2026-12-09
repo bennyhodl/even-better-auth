@@ -106,7 +106,7 @@ impl Provider for PayPal {
 	fn can_refresh(&self) -> bool {
 		true
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<Tokens> {
+	async fn refresh_access_token(&self, refresh_token: &str, _ctx: &Value) -> Result<Tokens> {
 		// A user `refreshAccessToken` is called outside the `try`.
 		if self.0.options.refresh_access_token.is_some() {
 			return refresh(&self.0, self.token_endpoint(), TokenEndpointAuth::Basic, refresh_token).await;

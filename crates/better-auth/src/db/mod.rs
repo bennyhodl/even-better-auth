@@ -165,6 +165,23 @@ pub trait Adapter: MaybeSend + MaybeSync {
 /// The body of a transaction: given the transaction's adapter, do the work.
 pub type TransactionWork<'a> = Box<crate::dyn_send!(FnOnce(std::sync::Arc<dyn Adapter>) -> BoxFuture<'a, Result<()>> + 'a)>;
 
+/// The properties of a database driver's error that say what failed.
+pub const ERROR_IDENTIFIERS: [&str; 4] = ["code", "errcode", "errno", "number"];
+
+/// `isUniqueConstraintError`: whether a write failed on a unique index, by
+/// the driver's error identifier (kept as the error's cause when the adapter
+/// is a host's) or its message.
+pub fn is_unique_violation(e: &crate::error::Error) -> bool {
+	const UNIQUE: [&str; 9] = ["11000", "1062", "2067", "23505", "2601", "2627", "ER_DUP_ENTRY", "P2002", "SQLITE_CONSTRAINT_UNIQUE"];
+	let crate::error::Error::Internal { message, cause, .. } = e else { return false };
+	let identified = |cause: &Value| ERROR_IDENTIFIERS.iter().filter_map(|k| cause.get(k)).any(|id| UNIQUE.contains(&crate::js::string(id).as_str()));
+	if cause.as_deref().is_some_and(identified) {
+		return true;
+	}
+	let message = message.to_lowercase();
+	["unique constraint", "unique key constraint", "duplicate entry", "duplicate key", "e11000"].iter().any(|m| message.contains(m))
+}
+
 /// Takes `key` out of `map`. With `js-json` the other keys keep their
 /// order, as after `delete` on a JavaScript object.
 pub fn take(map: &mut Map<String, Value>, key: &str) -> Option<Value> {

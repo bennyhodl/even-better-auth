@@ -105,6 +105,16 @@ pub fn get_oauth2_tokens(data: &Value) -> Tokens {
 	}
 }
 
+/// `applyDefaultAccessTokenExpiry`: the access token expires `expires_in`
+/// seconds from now when the token response did not say. Without an expiry
+/// the token is never refreshed.
+pub fn apply_default_access_token_expiry(mut tokens: Tokens, expires_in: Option<f64>) -> Tokens {
+	if tokens.access_token_expires_at.is_none() {
+		tokens.access_token_expires_at = expires_in.and_then(|secs| in_seconds(&json!(secs)));
+	}
+	tokens
+}
+
 /// `mergeScopes`: stored comma-separated scopes plus new ones, deduplicated.
 pub fn merge_scopes(stored: Option<&str>, incoming: &[String]) -> String {
 	let mut out: Vec<String> = vec![];
@@ -477,16 +487,7 @@ pub async fn authorization_code_request(
 
 /// POSTs a token request, refusing redirects.
 pub async fn post_token(http: &dyn HttpClient, endpoint: &str, req: TokenRequest) -> Result<FetchResult> {
-	http.fetch(FetchRequest {
-		method: "POST".into(),
-		url: endpoint.into(),
-		query: vec![],
-		headers: req.headers,
-		body: Some(Body::Form(req.body)),
-		refuse_redirects: true,
-		plain_fetch: false,
-	})
-	.await
+	http.fetch(FetchRequest { headers: req.headers, ..FetchRequest::post(endpoint, Body::Form(req.body)) }).await
 }
 
 /// The error a failed better-fetch call throws: its error object.

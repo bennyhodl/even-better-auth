@@ -542,11 +542,13 @@ pub struct JwksClient {
 	/// `createRemoteJWKSet` does for the providers that use it. Everything
 	/// else, access tokens' keys included, goes through better-fetch.
 	pub plain_fetch: bool,
+	/// Headers sent with a key set request.
+	pub headers: Vec<(String, String)>,
 }
 
 impl JwksClient {
 	pub fn new(http: SharedHttp, logger: Logger) -> Self {
-		JwksClient { http, logger, cache: JwksCache::default(), plain_fetch: false }
+		JwksClient { http, logger, cache: JwksCache::default(), plain_fetch: false, headers: vec![] }
 	}
 
 	fn entry(&self, source: &JwksSource) -> EntryRef {
@@ -567,7 +569,10 @@ impl JwksClient {
 			let fetched = match &source {
 				JwksSource::Url(url) => match client
 					.http
-					.fetch(FetchRequest { plain_fetch: client.plain_fetch, ..FetchRequest::get(url).header("accept", "application/json") })
+					.fetch(FetchRequest {
+						plain_fetch: client.plain_fetch,
+						..FetchRequest::get(url).header("accept", "application/json").headers(&client.headers)
+					})
 					.await
 				{
 					Ok(FetchResult::Data(data)) => Ok(data),
@@ -842,21 +847,34 @@ fn detach(fetch: &SharedFetch) {
 #[cfg(not(target_arch = "wasm32"))]
 fn detach(_fetch: &SharedFetch) {}
 
-/// Verifies a provider's ID token against the key set at `url`. With a
-/// `cache` the keys are shared between tokens; without one they are fetched
-/// for every token. `plain_fetch` is [`JwksClient::plain_fetch`].
+/// How [`verify_with_jwks_url`] fetches the key set. With a `cache` the keys
+/// are shared between tokens; without one they are fetched for every token.
+/// `plain_fetch` and `headers` are [`JwksClient`]'s.
+#[derive(Clone, Copy, Default)]
+pub struct KeySetFetch<'a> {
+	pub cache: Option<&'a JwksCache>,
+	pub plain_fetch: bool,
+	pub headers: &'a [(String, String)],
+}
+
+/// Verifies a provider's ID token against the key set at `url`.
 pub async fn verify_with_jwks_url(
 	http: &SharedHttp,
 	token: &str,
 	url: &str,
 	opts: &VerifyOptions,
-	cache: Option<&JwksCache>,
-	plain_fetch: bool,
+	fetch: KeySetFetch<'_>,
 ) -> Result<Map<String, Value>> {
 	// Key sets for ID tokens are fetched quietly, as upstream's providers
 	// fetch them.
 	let logger = Logger::new(&crate::options::LoggerOptions { disabled: true, ..Default::default() });
-	let client = JwksClient { http: http.clone(), logger, cache: cache.cloned().unwrap_or_default(), plain_fetch };
+	let client = JwksClient {
+		http: http.clone(),
+		logger,
+		cache: fetch.cache.cloned().unwrap_or_default(),
+		plain_fetch: fetch.plain_fetch,
+		headers: fetch.headers.to_vec(),
+	};
 	Ok(client.verify_jws_token(token, &JwksSource::Url(url.to_string()), opts, false).await?.payload)
 }
 

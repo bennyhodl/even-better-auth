@@ -1,0 +1,2138 @@
+{
+	"core": {
+		"signInSocial": {
+			"description": "Sign in with a social provider",
+			"operationId": "socialSignIn",
+			"responses": {
+				"200": {
+					"description": "Success - Returns session details (idToken branch) or an authorize URL (redirect branch)",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"description": "Returns session details when idToken is provided, or an authorize URL otherwise",
+								"properties": {
+									"token": {
+										"type": "string"
+									},
+									"user": {
+										"type": "object",
+										"$ref": "#/components/schemas/User"
+									},
+									"url": {
+										"type": "string"
+									},
+									"redirect": {
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"redirect"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"getSession": {
+			"operationId": "getSession",
+			"description": "Get the current session",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": [
+									"object",
+									"null"
+								],
+								"properties": {
+									"session": {
+										"$ref": "#/components/schemas/Session"
+									},
+									"user": {
+										"$ref": "#/components/schemas/User"
+									}
+								},
+								"required": [
+									"session",
+									"user"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"signOut": {
+			"operationId": "signOut",
+			"description": "Sign out the current user",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"success": {
+										"type": "boolean"
+									},
+									"url": {
+										"type": "string",
+										"description": "Provider logout URL when RP-initiated logout is available"
+									},
+									"redirect": {
+										"type": "boolean",
+										"description": "Whether the client should redirect to the provider logout URL"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"signUpEmail": {
+			"operationId": "signUpWithEmailAndPassword",
+			"description": "Sign up a user using email and password",
+			"requestBody": {
+				"content": {
+					"application/json": {
+						"schema": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string",
+									"description": "The name of the user"
+								},
+								"email": {
+									"type": "string",
+									"description": "The email of the user"
+								},
+								"password": {
+									"type": "string",
+									"description": "The password of the user"
+								},
+								"image": {
+									"type": "string",
+									"description": "The profile image URL of the user"
+								},
+								"callbackURL": {
+									"type": "string",
+									"description": "The URL to use for email verification callback"
+								},
+								"rememberMe": {
+									"type": "boolean",
+									"description": "If this is false, the session will not be remembered. Default is `true`."
+								}
+							},
+							"required": [
+								"name",
+								"email",
+								"password"
+							]
+						}
+					}
+				}
+			},
+			"responses": {
+				"200": {
+					"description": "Successfully created user",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"token": {
+										"type": "string",
+										"nullable": true,
+										"description": "Authentication token for the session"
+									},
+									"user": {
+										"type": "object",
+										"properties": {
+											"id": {
+												"type": "string",
+												"description": "The unique identifier of the user"
+											},
+											"email": {
+												"type": "string",
+												"format": "email",
+												"description": "The email address of the user"
+											},
+											"name": {
+												"type": "string",
+												"description": "The name of the user"
+											},
+											"image": {
+												"type": "string",
+												"format": "uri",
+												"nullable": true,
+												"description": "The profile image URL of the user"
+											},
+											"emailVerified": {
+												"type": "boolean",
+												"description": "Whether the email has been verified"
+											},
+											"createdAt": {
+												"type": "string",
+												"format": "date-time",
+												"description": "When the user was created"
+											},
+											"updatedAt": {
+												"type": "string",
+												"format": "date-time",
+												"description": "When the user was last updated"
+											}
+										},
+										"required": [
+											"id",
+											"email",
+											"name",
+											"emailVerified",
+											"createdAt",
+											"updatedAt"
+										]
+									}
+								},
+								"required": [
+									"user"
+								]
+							}
+						}
+					}
+				},
+				"422": {
+					"description": "Unprocessable Entity. User already exists or failed to create user.",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"message": {
+										"type": "string"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"signInEmail": {
+			"operationId": "signInEmail",
+			"description": "Sign in with email and password",
+			"responses": {
+				"200": {
+					"description": "Success - Returns either session details or redirect URL",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"description": "Session response when idToken is provided",
+								"properties": {
+									"redirect": {
+										"type": "boolean",
+										"enum": [
+											false
+										]
+									},
+									"token": {
+										"type": "string",
+										"description": "Session token"
+									},
+									"url": {
+										"type": "string",
+										"nullable": true
+									},
+									"user": {
+										"type": "object",
+										"$ref": "#/components/schemas/User"
+									}
+								},
+								"required": [
+									"redirect",
+									"token",
+									"user"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"resetPassword": {
+			"operationId": "resetPassword",
+			"description": "Reset the password for a user",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"verifyPassword": {
+			"operationId": "verifyPassword",
+			"description": "Verify the current user's password",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"verifyEmail": {
+			"description": "Verify the email of the user",
+			"parameters": [
+				{
+					"name": "token",
+					"in": "query",
+					"description": "The token to verify the email",
+					"required": true,
+					"schema": {
+						"type": "string"
+					}
+				},
+				{
+					"name": "callbackURL",
+					"in": "query",
+					"description": "The URL to redirect to after email verification",
+					"required": false,
+					"schema": {
+						"type": "string"
+					}
+				}
+			],
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"user": {
+										"type": "object",
+										"$ref": "#/components/schemas/User"
+									},
+									"status": {
+										"type": "boolean",
+										"description": "Indicates if the email was verified successfully"
+									}
+								},
+								"required": [
+									"user",
+									"status"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"sendVerificationEmail": {
+			"operationId": "sendVerificationEmail",
+			"description": "Send a verification email to the user",
+			"requestBody": {
+				"content": {
+					"application/json": {
+						"schema": {
+							"type": "object",
+							"properties": {
+								"email": {
+									"type": "string",
+									"description": "The email to send the verification email to",
+									"example": "user@example.com"
+								},
+								"callbackURL": {
+									"type": "string",
+									"description": "The URL to use for email verification callback",
+									"example": "https://example.com/callback",
+									"nullable": true
+								}
+							},
+							"required": [
+								"email"
+							]
+						}
+					}
+				}
+			},
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "boolean",
+										"description": "Indicates if the email was sent successfully",
+										"example": true
+									}
+								}
+							}
+						}
+					}
+				},
+				"400": {
+					"description": "Bad Request",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"message": {
+										"type": "string",
+										"description": "Error message",
+										"example": "Verification email isn't enabled"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"changeEmail": {
+			"operationId": "changeEmail",
+			"responses": {
+				"200": {
+					"description": "Email change request processed successfully",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"user": {
+										"type": "object",
+										"$ref": "#/components/schemas/User"
+									},
+									"status": {
+										"type": "boolean",
+										"description": "Indicates if the request was successful"
+									},
+									"message": {
+										"type": "string",
+										"enum": [
+											"Email updated",
+											"Verification email sent"
+										],
+										"description": "Status message of the email change process",
+										"nullable": true
+									}
+								},
+								"required": [
+									"status"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"changePassword": {
+			"operationId": "changePassword",
+			"description": "Change the password of the user",
+			"responses": {
+				"200": {
+					"description": "Password successfully changed",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"token": {
+										"type": "string",
+										"nullable": true,
+										"description": "New session token if other sessions were revoked"
+									},
+									"user": {
+										"type": "object",
+										"properties": {
+											"id": {
+												"type": "string",
+												"description": "The unique identifier of the user"
+											},
+											"email": {
+												"type": "string",
+												"format": "email",
+												"description": "The email address of the user"
+											},
+											"name": {
+												"type": "string",
+												"description": "The name of the user"
+											},
+											"image": {
+												"type": "string",
+												"format": "uri",
+												"nullable": true,
+												"description": "The profile image URL of the user"
+											},
+											"emailVerified": {
+												"type": "boolean",
+												"description": "Whether the email has been verified"
+											},
+											"createdAt": {
+												"type": "string",
+												"format": "date-time",
+												"description": "When the user was created"
+											},
+											"updatedAt": {
+												"type": "string",
+												"format": "date-time",
+												"description": "When the user was last updated"
+											}
+										},
+										"required": [
+											"id",
+											"email",
+											"name",
+											"emailVerified",
+											"createdAt",
+											"updatedAt"
+										]
+									}
+								},
+								"required": [
+									"user"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"updateSession": {
+			"operationId": "updateSession",
+			"description": "Update the current session",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"session": {
+										"type": "object",
+										"$ref": "#/components/schemas/Session"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"updateUser": {
+			"operationId": "updateUser",
+			"description": "Update the current user",
+			"requestBody": {
+				"content": {
+					"application/json": {
+						"schema": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string",
+									"description": "The name of the user"
+								},
+								"image": {
+									"type": "string",
+									"description": "The image of the user",
+									"nullable": true
+								}
+							}
+						}
+					}
+				}
+			},
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"user": {
+										"type": "object",
+										"$ref": "#/components/schemas/User"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"deleteUser": {
+			"operationId": "deleteUser",
+			"description": "Delete the user",
+			"requestBody": {
+				"content": {
+					"application/json": {
+						"schema": {
+							"type": "object",
+							"properties": {
+								"callbackURL": {
+									"type": "string",
+									"description": "The callback URL to redirect to after the user is deleted"
+								},
+								"password": {
+									"type": "string",
+									"description": "The user's password. Required if session is not fresh"
+								},
+								"token": {
+									"type": "string",
+									"description": "The deletion verification token"
+								}
+							}
+						}
+					}
+				}
+			},
+			"responses": {
+				"200": {
+					"description": "User deletion processed successfully",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"success": {
+										"type": "boolean",
+										"description": "Indicates if the operation was successful"
+									},
+									"message": {
+										"type": "string",
+										"enum": [
+											"User deleted",
+											"Verification email sent"
+										],
+										"description": "Status message of the deletion process"
+									}
+								},
+								"required": [
+									"success",
+									"message"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"requestPasswordReset": {
+			"operationId": "requestPasswordReset",
+			"description": "Send a password reset email to the user",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "boolean"
+									},
+									"message": {
+										"type": "string"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"requestPasswordResetCallback": {
+			"operationId": "resetPasswordCallback",
+			"description": "Redirects the user to the callback URL with the token",
+			"parameters": [
+				{
+					"name": "token",
+					"in": "path",
+					"required": true,
+					"description": "The token to reset the password",
+					"schema": {
+						"type": "string"
+					}
+				},
+				{
+					"name": "callbackURL",
+					"in": "query",
+					"required": true,
+					"description": "The URL to redirect the user to reset their password",
+					"schema": {
+						"type": "string"
+					}
+				}
+			],
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"token": {
+										"type": "string"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"listSessions": {
+			"operationId": "listUserSessions",
+			"description": "List all active sessions for the user",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/Session"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"revokeSession": {
+			"description": "Revoke a single session",
+			"requestBody": {
+				"content": {
+					"application/json": {
+						"schema": {
+							"type": "object",
+							"properties": {
+								"token": {
+									"type": "string",
+									"description": "The token to revoke"
+								}
+							},
+							"required": [
+								"token"
+							]
+						}
+					}
+				}
+			},
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "boolean",
+										"description": "Indicates if the session was revoked successfully"
+									}
+								},
+								"required": [
+									"status"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"revokeSessions": {
+			"description": "Revoke all sessions for the user",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "boolean",
+										"description": "Indicates if all sessions were revoked successfully"
+									}
+								},
+								"required": [
+									"status"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"revokeOtherSessions": {
+			"description": "Revoke all other sessions for the user except the current one",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "boolean",
+										"description": "Indicates if all other sessions were revoked successfully"
+									}
+								},
+								"required": [
+									"status"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"linkSocialAccount": {
+			"description": "Link a social account to the user",
+			"operationId": "linkSocialAccount",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"url": {
+										"type": "string",
+										"description": "The authorization URL to redirect the user to"
+									},
+									"redirect": {
+										"type": "boolean",
+										"description": "Indicates if the user should be redirected to the authorization URL"
+									},
+									"status": {
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"redirect"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"listUserAccounts": {
+			"operationId": "listUserAccounts",
+			"description": "List all accounts linked to the user",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "string"
+										},
+										"providerId": {
+											"type": "string"
+										},
+										"createdAt": {
+											"type": "string",
+											"format": "date-time"
+										},
+										"updatedAt": {
+											"type": "string",
+											"format": "date-time"
+										},
+										"accountId": {
+											"type": "string"
+										},
+										"userId": {
+											"type": "string"
+										},
+										"scopes": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										}
+									},
+									"required": [
+										"id",
+										"providerId",
+										"createdAt",
+										"updatedAt",
+										"accountId",
+										"userId",
+										"scopes"
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"deleteUserCallback": {
+			"description": "Callback to complete user deletion with verification token",
+			"responses": {
+				"200": {
+					"description": "User successfully deleted",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"success": {
+										"type": "boolean",
+										"description": "Indicates if the deletion was successful"
+									},
+									"message": {
+										"type": "string",
+										"enum": [
+											"User deleted"
+										],
+										"description": "Confirmation message"
+									}
+								},
+								"required": [
+									"success",
+									"message"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"unlinkAccount": {
+			"description": "Unlink an account",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"refreshToken": {
+			"description": "Refresh the access token using a refresh token",
+			"responses": {
+				"200": {
+					"description": "Access token refreshed successfully",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"tokenType": {
+										"type": "string"
+									},
+									"idToken": {
+										"type": "string"
+									},
+									"accessToken": {
+										"type": "string"
+									},
+									"refreshToken": {
+										"type": "string"
+									},
+									"accessTokenExpiresAt": {
+										"type": "string",
+										"format": "date-time"
+									},
+									"refreshTokenExpiresAt": {
+										"type": "string",
+										"format": "date-time"
+									}
+								}
+							}
+						}
+					}
+				},
+				"400": {
+					"description": "Invalid refresh token or provider configuration"
+				}
+			}
+		},
+		"getAccessToken": {
+			"description": "Get a valid access token, doing a refresh if needed",
+			"responses": {
+				"200": {
+					"description": "A Valid access token",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"tokenType": {
+										"type": "string"
+									},
+									"idToken": {
+										"type": "string"
+									},
+									"accessToken": {
+										"type": "string"
+									},
+									"accessTokenExpiresAt": {
+										"type": "string",
+										"format": "date-time"
+									}
+								}
+							}
+						}
+					}
+				},
+				"400": {
+					"description": "Invalid refresh token or provider configuration"
+				}
+			}
+		},
+		"accountInfo": {
+			"description": "Get the account info provided by the provider",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"user": {
+										"type": "object",
+										"properties": {
+											"name": {
+												"type": "string"
+											},
+											"email": {
+												"type": "string",
+												"nullable": true
+											},
+											"image": {
+												"type": "string"
+											},
+											"emailVerified": {
+												"type": "boolean"
+											}
+										},
+										"required": [
+											"emailVerified"
+										]
+									},
+									"account": {
+										"type": "object",
+										"properties": {
+											"id": {
+												"type": "string"
+											},
+											"providerId": {
+												"type": "string"
+											},
+											"accountId": {
+												"type": "string"
+											}
+										},
+										"required": [
+											"id",
+											"providerId",
+											"accountId"
+										],
+										"additionalProperties": false
+									},
+									"data": {
+										"type": "object",
+										"properties": {},
+										"additionalProperties": true
+									}
+								},
+								"required": [
+									"user",
+									"data",
+									"account"
+								],
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
+		"ok": {
+			"description": "Check if the API is working",
+			"responses": {
+				"200": {
+					"description": "API is working",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"ok": {
+										"type": "boolean",
+										"description": "Indicates if the API is working"
+									}
+								},
+								"required": [
+									"ok"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"error": {
+			"description": "Displays an error page",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"text/html": {
+							"schema": {
+								"type": "string",
+								"description": "The HTML content of the error page"
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	"email-otp": {
+		"sendVerificationOTP": {
+			"operationId": "sendEmailVerificationOTP",
+			"description": "Send a verification OTP to an email",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"success": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"createVerificationOTP": {
+			"operationId": "createEmailVerificationOTP",
+			"description": "Create a verification OTP for an email",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "string"
+							}
+						}
+					}
+				}
+			}
+		},
+		"getVerificationOTP": {
+			"operationId": "getEmailVerificationOTP",
+			"description": "Get a verification OTP for an email",
+			"responses": {
+				"200": {
+					"description": "OTP retrieved successfully or not found/expired",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"otp": {
+										"type": "string",
+										"nullable": true,
+										"description": "The stored OTP, or null if not found or expired"
+									}
+								},
+								"required": [
+									"otp"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"checkVerificationOTP": {
+			"operationId": "verifyEmailWithOTP",
+			"description": "Verify an email with an OTP",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"success": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"verifyEmailOTP": {
+			"description": "Verify email with OTP",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "boolean",
+										"description": "Indicates if the verification was successful",
+										"enum": [
+											true
+										]
+									},
+									"token": {
+										"type": "string",
+										"nullable": true,
+										"description": "Session token if autoSignInAfterVerification is enabled, otherwise null"
+									},
+									"user": {
+										"$ref": "#/components/schemas/User"
+									}
+								},
+								"required": [
+									"status",
+									"token",
+									"user"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"signInEmailOTP": {
+			"operationId": "signInWithEmailOTP",
+			"description": "Sign in with email and OTP",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"token": {
+										"type": "string",
+										"description": "Session token for the authenticated session"
+									},
+									"user": {
+										"$ref": "#/components/schemas/User"
+									}
+								},
+								"required": [
+									"token",
+									"user"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"requestPasswordResetEmailOTP": {
+			"operationId": "requestPasswordResetWithEmailOTP",
+			"description": "Request password reset with email and OTP",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"success": {
+										"type": "boolean",
+										"description": "Indicates if the OTP was sent successfully"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"forgetPasswordEmailOTP": {
+			"operationId": "forgetPasswordWithEmailOTP",
+			"description": "Deprecated: Use /email-otp/request-password-reset instead.",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"success": {
+										"type": "boolean",
+										"description": "Indicates if the OTP was sent successfully"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"resetPasswordEmailOTP": {
+			"operationId": "resetPasswordWithEmailOTP",
+			"description": "Reset password with email and OTP",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"success": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"requestEmailChangeEmailOTP": {
+			"operationId": "requestEmailChangeWithEmailOTP",
+			"description": "Request email change with verification OTP sent to the new email",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"success": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"changeEmailEmailOTP": {
+			"operationId": "changeEmailWithEmailOTP",
+			"description": "Verify new email with OTP and change the email if verification is successful",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"success": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	"jwt": {
+		"getJwks": {
+			"operationId": "getJSONWebKeySet",
+			"description": "Get the JSON Web Key Set",
+			"responses": {
+				"200": {
+					"description": "JSON Web Key Set retrieved successfully",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"keys": {
+										"type": "array",
+										"description": "Array of public JSON Web Keys",
+										"items": {
+											"type": "object",
+											"properties": {
+												"kid": {
+													"type": "string",
+													"description": "Key ID uniquely identifying the key, corresponds to the 'id' from the stored Jwk"
+												},
+												"kty": {
+													"type": "string",
+													"description": "Key type (e.g., 'RSA', 'EC', 'OKP')"
+												},
+												"alg": {
+													"type": "string",
+													"description": "Algorithm intended for use with the key (e.g., 'EdDSA', 'RS256')"
+												},
+												"use": {
+													"type": "string",
+													"description": "Intended use of the public key (e.g., 'sig' for signature)",
+													"enum": [
+														"sig"
+													],
+													"nullable": true
+												},
+												"n": {
+													"type": "string",
+													"description": "Modulus for RSA keys (base64url-encoded)",
+													"nullable": true
+												},
+												"e": {
+													"type": "string",
+													"description": "Exponent for RSA keys (base64url-encoded)",
+													"nullable": true
+												},
+												"crv": {
+													"type": "string",
+													"description": "Curve name for elliptic curve keys (e.g., 'Ed25519', 'P-256')",
+													"nullable": true
+												},
+												"x": {
+													"type": "string",
+													"description": "X coordinate for elliptic curve keys (base64url-encoded)",
+													"nullable": true
+												},
+												"y": {
+													"type": "string",
+													"description": "Y coordinate for elliptic curve keys (base64url-encoded)",
+													"nullable": true
+												}
+											},
+											"required": [
+												"kid",
+												"kty",
+												"alg"
+											]
+										}
+									}
+								},
+								"required": [
+									"keys"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"getToken": {
+			"operationId": "getJSONWebToken",
+			"description": "Get a JWT token",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"token": {
+										"type": "string"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	"multi-session": {
+		"setActiveSession": {
+			"description": "Set the active session",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"session": {
+										"$ref": "#/components/schemas/Session"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"revokeDeviceSession": {
+			"description": "Revoke a device session",
+			"responses": {
+				"200": {
+					"description": "Success",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	"api-key": {
+		"createApiKey": {
+			"description": "Create a new API key for a user",
+			"responses": {
+				"200": {
+					"description": "API key created successfully",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"description": "Unique identifier of the API key"
+									},
+									"createdAt": {
+										"type": "string",
+										"format": "date-time",
+										"description": "Creation timestamp"
+									},
+									"updatedAt": {
+										"type": "string",
+										"format": "date-time",
+										"description": "Last update timestamp"
+									},
+									"name": {
+										"type": "string",
+										"nullable": true,
+										"description": "Name of the API key"
+									},
+									"prefix": {
+										"type": "string",
+										"nullable": true,
+										"description": "Prefix of the API key"
+									},
+									"start": {
+										"type": "string",
+										"nullable": true,
+										"description": "Starting characters of the key (if configured)"
+									},
+									"key": {
+										"type": "string",
+										"description": "The full API key (only returned on creation)"
+									},
+									"enabled": {
+										"type": "boolean",
+										"description": "Whether the key is enabled"
+									},
+									"expiresAt": {
+										"type": "string",
+										"format": "date-time",
+										"nullable": true,
+										"description": "Expiration timestamp"
+									},
+									"referenceId": {
+										"type": "string",
+										"description": "ID of the reference owning the key"
+									},
+									"lastRefillAt": {
+										"type": "string",
+										"format": "date-time",
+										"nullable": true,
+										"description": "Last refill timestamp"
+									},
+									"lastRequest": {
+										"type": "string",
+										"format": "date-time",
+										"nullable": true,
+										"description": "Last request timestamp"
+									},
+									"metadata": {
+										"type": "object",
+										"nullable": true,
+										"additionalProperties": true,
+										"description": "Metadata associated with the key"
+									},
+									"rateLimitMax": {
+										"type": "number",
+										"nullable": true,
+										"description": "Maximum requests in time window"
+									},
+									"rateLimitTimeWindow": {
+										"type": "number",
+										"nullable": true,
+										"description": "Rate limit time window in milliseconds"
+									},
+									"remaining": {
+										"type": "number",
+										"nullable": true,
+										"description": "Remaining requests"
+									},
+									"refillAmount": {
+										"type": "number",
+										"nullable": true,
+										"description": "Amount to refill"
+									},
+									"refillInterval": {
+										"type": "number",
+										"nullable": true,
+										"description": "Refill interval in milliseconds"
+									},
+									"rateLimitEnabled": {
+										"type": "boolean",
+										"description": "Whether rate limiting is enabled"
+									},
+									"requestCount": {
+										"type": "number",
+										"description": "Current request count in window"
+									},
+									"permissions": {
+										"type": "object",
+										"nullable": true,
+										"additionalProperties": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"description": "Permissions associated with the key"
+									}
+								},
+								"required": [
+									"id",
+									"createdAt",
+									"updatedAt",
+									"key",
+									"enabled",
+									"referenceId",
+									"rateLimitEnabled",
+									"requestCount"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"getApiKey": {
+			"description": "Retrieve an existing API key by ID",
+			"responses": {
+				"200": {
+					"description": "API key retrieved successfully",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"description": "ID"
+									},
+									"name": {
+										"type": "string",
+										"nullable": true,
+										"description": "The name of the key"
+									},
+									"start": {
+										"type": "string",
+										"nullable": true,
+										"description": "Shows the first few characters of the API key, including the prefix. This allows you to show those few characters in the UI to make it easier for users to identify the API key."
+									},
+									"prefix": {
+										"type": "string",
+										"nullable": true,
+										"description": "The API Key prefix. Stored as plain text."
+									},
+									"userId": {
+										"type": "string",
+										"description": "The owner of the user id"
+									},
+									"refillInterval": {
+										"type": "number",
+										"nullable": true,
+										"description": "The interval in milliseconds between refills of the `remaining` count. Example: 3600000 // refill every hour (3600000ms = 1h)"
+									},
+									"refillAmount": {
+										"type": "number",
+										"nullable": true,
+										"description": "The amount to refill"
+									},
+									"lastRefillAt": {
+										"type": "string",
+										"format": "date-time",
+										"nullable": true,
+										"description": "The last refill date"
+									},
+									"enabled": {
+										"type": "boolean",
+										"description": "Sets if key is enabled or disabled",
+										"default": true
+									},
+									"rateLimitEnabled": {
+										"type": "boolean",
+										"description": "Whether the key has rate limiting enabled"
+									},
+									"rateLimitTimeWindow": {
+										"type": "number",
+										"nullable": true,
+										"description": "The duration in milliseconds"
+									},
+									"rateLimitMax": {
+										"type": "number",
+										"nullable": true,
+										"description": "Maximum amount of requests allowed within a window"
+									},
+									"requestCount": {
+										"type": "number",
+										"description": "The number of requests made within the rate limit time window"
+									},
+									"remaining": {
+										"type": "number",
+										"nullable": true,
+										"description": "Remaining requests (every time api key is used this should updated and should be updated on refill as well)"
+									},
+									"lastRequest": {
+										"type": "string",
+										"format": "date-time",
+										"nullable": true,
+										"description": "When last request occurred"
+									},
+									"expiresAt": {
+										"type": "string",
+										"format": "date-time",
+										"nullable": true,
+										"description": "Expiry date of a key"
+									},
+									"createdAt": {
+										"type": "string",
+										"format": "date-time",
+										"description": "created at"
+									},
+									"updatedAt": {
+										"type": "string",
+										"format": "date-time",
+										"description": "updated at"
+									},
+									"metadata": {
+										"type": "object",
+										"nullable": true,
+										"additionalProperties": true,
+										"description": "Extra metadata about the apiKey"
+									},
+									"permissions": {
+										"type": "string",
+										"nullable": true,
+										"description": "Permissions for the api key (stored as JSON string)"
+									}
+								},
+								"required": [
+									"id",
+									"userId",
+									"enabled",
+									"rateLimitEnabled",
+									"requestCount",
+									"createdAt",
+									"updatedAt"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"updateApiKey": {
+			"description": "Update an existing API key by ID",
+			"responses": {
+				"200": {
+					"description": "API key updated successfully",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"description": "ID"
+									},
+									"name": {
+										"type": "string",
+										"nullable": true,
+										"description": "The name of the key"
+									},
+									"start": {
+										"type": "string",
+										"nullable": true,
+										"description": "Shows the first few characters of the API key, including the prefix. This allows you to show those few characters in the UI to make it easier for users to identify the API key."
+									},
+									"prefix": {
+										"type": "string",
+										"nullable": true,
+										"description": "The API Key prefix. Stored as plain text."
+									},
+									"userId": {
+										"type": "string",
+										"description": "The owner of the user id"
+									},
+									"refillInterval": {
+										"type": "number",
+										"nullable": true,
+										"description": "The interval in milliseconds between refills of the `remaining` count. Example: 3600000 // refill every hour (3600000ms = 1h)"
+									},
+									"refillAmount": {
+										"type": "number",
+										"nullable": true,
+										"description": "The amount to refill"
+									},
+									"lastRefillAt": {
+										"type": "string",
+										"format": "date-time",
+										"nullable": true,
+										"description": "The last refill date"
+									},
+									"enabled": {
+										"type": "boolean",
+										"description": "Sets if key is enabled or disabled",
+										"default": true
+									},
+									"rateLimitEnabled": {
+										"type": "boolean",
+										"description": "Whether the key has rate limiting enabled"
+									},
+									"rateLimitTimeWindow": {
+										"type": "number",
+										"nullable": true,
+										"description": "The duration in milliseconds"
+									},
+									"rateLimitMax": {
+										"type": "number",
+										"nullable": true,
+										"description": "Maximum amount of requests allowed within a window"
+									},
+									"requestCount": {
+										"type": "number",
+										"description": "The number of requests made within the rate limit time window"
+									},
+									"remaining": {
+										"type": "number",
+										"nullable": true,
+										"description": "Remaining requests (every time api key is used this should updated and should be updated on refill as well)"
+									},
+									"lastRequest": {
+										"type": "string",
+										"format": "date-time",
+										"nullable": true,
+										"description": "When last request occurred"
+									},
+									"expiresAt": {
+										"type": "string",
+										"format": "date-time",
+										"nullable": true,
+										"description": "Expiry date of a key"
+									},
+									"createdAt": {
+										"type": "string",
+										"format": "date-time",
+										"description": "created at"
+									},
+									"updatedAt": {
+										"type": "string",
+										"format": "date-time",
+										"description": "updated at"
+									},
+									"metadata": {
+										"type": "object",
+										"nullable": true,
+										"additionalProperties": true,
+										"description": "Extra metadata about the apiKey"
+									},
+									"permissions": {
+										"type": "string",
+										"nullable": true,
+										"description": "Permissions for the api key (stored as JSON string)"
+									}
+								},
+								"required": [
+									"id",
+									"userId",
+									"enabled",
+									"rateLimitEnabled",
+									"requestCount",
+									"createdAt",
+									"updatedAt"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"deleteApiKey": {
+			"description": "Delete an existing API key",
+			"requestBody": {
+				"content": {
+					"application/json": {
+						"schema": {
+							"type": "object",
+							"properties": {
+								"keyId": {
+									"type": "string",
+									"description": "The id of the API key to delete"
+								}
+							},
+							"required": [
+								"keyId"
+							]
+						}
+					}
+				}
+			},
+			"responses": {
+				"200": {
+					"description": "API key deleted successfully",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"success": {
+										"type": "boolean",
+										"description": "Indicates if the API key was successfully deleted"
+									}
+								},
+								"required": [
+									"success"
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		"listApiKeys": {
+			"description": "List all API keys for the authenticated user or for a specific organization",
+			"responses": {
+				"200": {
+					"description": "API keys retrieved successfully",
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"apiKeys": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"description": "ID"
+												},
+												"name": {
+													"type": "string",
+													"nullable": true,
+													"description": "The name of the key"
+												},
+												"start": {
+													"type": "string",
+													"nullable": true,
+													"description": "Shows the first few characters of the API key, including the prefix. This allows you to show those few characters in the UI to make it easier for users to identify the API key."
+												},
+												"prefix": {
+													"type": "string",
+													"nullable": true,
+													"description": "The API Key prefix. Stored as plain text."
+												},
+												"userId": {
+													"type": "string",
+													"description": "The owner of the user id"
+												},
+												"refillInterval": {
+													"type": "number",
+													"nullable": true,
+													"description": "The interval in milliseconds between refills of the `remaining` count. Example: 3600000 // refill every hour (3600000ms = 1h)"
+												},
+												"refillAmount": {
+													"type": "number",
+													"nullable": true,
+													"description": "The amount to refill"
+												},
+												"lastRefillAt": {
+													"type": "string",
+													"format": "date-time",
+													"nullable": true,
+													"description": "The last refill date"
+												},
+												"enabled": {
+													"type": "boolean",
+													"description": "Sets if key is enabled or disabled",
+													"default": true
+												},
+												"rateLimitEnabled": {
+													"type": "boolean",
+													"description": "Whether the key has rate limiting enabled"
+												},
+												"rateLimitTimeWindow": {
+													"type": "number",
+													"nullable": true,
+													"description": "The duration in milliseconds"
+												},
+												"rateLimitMax": {
+													"type": "number",
+													"nullable": true,
+													"description": "Maximum amount of requests allowed within a window"
+												},
+												"requestCount": {
+													"type": "number",
+													"description": "The number of requests made within the rate limit time window"
+												},
+												"remaining": {
+													"type": "number",
+													"nullable": true,
+													"description": "Remaining requests (every time api key is used this should updated and should be updated on refill as well)"
+												},
+												"lastRequest": {
+													"type": "string",
+													"format": "date-time",
+													"nullable": true,
+													"description": "When last request occurred"
+												},
+												"expiresAt": {
+													"type": "string",
+													"format": "date-time",
+													"nullable": true,
+													"description": "Expiry date of a key"
+												},
+												"createdAt": {
+													"type": "string",
+													"format": "date-time",
+													"description": "created at"
+												},
+												"updatedAt": {
+													"type": "string",
+													"format": "date-time",
+													"description": "updated at"
+												},
+												"metadata": {
+													"type": "object",
+													"nullable": true,
+													"additionalProperties": true,
+													"description": "Extra metadata about the apiKey"
+												},
+												"permissions": {
+													"type": "string",
+													"nullable": true,
+													"description": "Permissions for the api key (stored as JSON string)"
+												}
+											},
+											"required": [
+												"id",
+												"userId",
+												"enabled",
+												"rateLimitEnabled",
+												"requestCount",
+												"createdAt",
+												"updatedAt"
+											]
+										}
+									},
+									"total": {
+										"type": "number",
+										"description": "Total number of API keys"
+									},
+									"limit": {
+										"type": "number",
+										"nullable": true,
+										"description": "The limit used for pagination"
+									},
+									"offset": {
+										"type": "number",
+										"nullable": true,
+										"description": "The offset used for pagination"
+									}
+								},
+								"required": [
+									"apiKeys",
+									"total"
+								]
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
