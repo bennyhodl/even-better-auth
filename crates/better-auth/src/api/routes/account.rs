@@ -37,7 +37,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 	vec![
 		Endpoint {
 			middleware: &[session_middleware],
-			openapi: Some(|| crate::api::openapi::metadata("core", "listUserAccounts")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "listUserAccounts")),
 			..Endpoint::new("listUserAccounts", "/list-accounts", &["GET"], |ctx| boxed(list_accounts(ctx)))
 		},
 		Endpoint {
@@ -74,28 +74,28 @@ pub fn endpoints() -> Vec<Endpoint> {
 				])
 			}),
 			middleware: &[sensitive_session_middleware],
-			openapi: Some(|| crate::api::openapi::metadata("core", "linkSocialAccount")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "linkSocialAccount")),
 			..Endpoint::new("linkSocialAccount", "/link-social", &["POST"], |ctx| boxed(link_social(ctx)))
 		},
 		Endpoint {
 			body: Some(|| v::object(vec![("accountId", v::describe(v::string(), "The Better Auth account ID to unlink"))])),
 			middleware: &[fresh_session_middleware],
-			openapi: Some(|| crate::api::openapi::metadata("core", "unlinkAccount")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "unlinkAccount")),
 			..Endpoint::new("unlinkAccount", "/unlink-account", &["POST"], |ctx| boxed(unlink(ctx)))
 		},
 		Endpoint {
 			body: Some(selection_schema),
-			openapi: Some(|| crate::api::openapi::metadata("core", "getAccessToken")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "getAccessToken")),
 			..Endpoint::new("getAccessToken", "/get-access-token", &["POST"], |ctx| boxed(get_access_token(ctx)))
 		},
 		Endpoint {
 			body: Some(selection_schema),
-			openapi: Some(|| crate::api::openapi::metadata("core", "refreshToken")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "refreshToken")),
 			..Endpoint::new("refreshToken", "/refresh-token", &["POST"], |ctx| boxed(refresh_token(ctx)))
 		},
 		Endpoint {
 			query: Some(selection_schema),
-			openapi: Some(|| crate::api::openapi::metadata("core", "accountInfo")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "accountInfo")),
 			..Endpoint::new("accountInfo", "/account-info", &["GET"], |ctx| boxed(account_info(ctx)))
 		},
 	]

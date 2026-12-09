@@ -25,7 +25,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 					("callbackURL", v::optional(v::describe(v::string(), "The URL to use for email verification callback"))),
 				])
 			}),
-			openapi: Some(|| crate::api::openapi::metadata("core", "sendVerificationEmail")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "sendVerificationEmail")),
 			..Endpoint::new("sendVerificationEmail", "/send-verification-email", &["POST"], |ctx| boxed(send_verification_email(ctx)))
 		},
 		Endpoint {
@@ -37,7 +37,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 				])
 			}),
 			middleware: &[callback_origin_check],
-			openapi: Some(|| crate::api::openapi::metadata("core", "verifyEmail")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "verifyEmail")),
 			..Endpoint::new("verifyEmail", "/verify-email", &["GET"], |ctx| boxed(verify_email(ctx)))
 		},
 	]

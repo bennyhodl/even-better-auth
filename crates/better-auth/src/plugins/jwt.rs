@@ -810,14 +810,14 @@ impl Plugin for Jwt {
 			Endpoint {
 				path: self.config.jwks_path().to_string().into(),
 				operation_id: Some("getJSONWebKeySet"),
-				openapi: Some(|| crate::api::openapi::metadata("jwt", "getJwks")),
+				openapi: Some(crate::api::OpenApi::upstream("jwt", "getJwks")),
 				..Endpoint::new("getJwks", "/jwks", &["GET"], |ctx| boxed(get_jwks(ctx)))
 			},
 			Endpoint {
 				require_headers: true,
 				middleware: &[session_middleware],
 				operation_id: Some("getJSONWebToken"),
-				openapi: Some(|| crate::api::openapi::metadata("jwt", "getToken")),
+				openapi: Some(crate::api::OpenApi::upstream("jwt", "getToken")),
 				..Endpoint::new("getToken", "/token", &["GET"], |ctx| boxed(get_token(ctx)))
 			},
 			Endpoint { server_only: true, body: Some(sign_body), ..Endpoint::new("signJWT", "", &["POST"], |ctx| boxed(sign_endpoint(ctx))) },

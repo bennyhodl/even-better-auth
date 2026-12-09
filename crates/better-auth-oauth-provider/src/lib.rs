@@ -105,8 +105,8 @@ use better_auth::context::AuthContext;
 use better_auth::{Error, Result};
 
 /// `metadata.openapi` of the provider's endpoint `key`, as upstream wrote it.
-pub(crate) fn openapi(key: &str) -> serde_json::Value {
-	better_auth::api::openapi::metadata(PLUGIN_ID, key)
+pub(crate) fn openapi(key: &'static str) -> better_auth::api::OpenApi {
+	better_auth::api::OpenApi::upstream(PLUGIN_ID, key)
 }
 
 /// The provider the server runs, for an endpoint to read its options.
@@ -122,10 +122,10 @@ mod tests {
 	#[test]
 	fn every_endpoint_that_names_metadata_has_it() {
 		let endpoints = crate::OAuthProvider::new(crate::Options::default()).endpoints();
-		let documented: Vec<_> = endpoints.iter().filter_map(|e| Some((e.key.to_string(), e.openapi?))).collect();
+		let documented: Vec<_> = endpoints.iter().filter_map(|e| Some((e.key.to_string(), e.openapi.clone()?))).collect();
 		assert_eq!(documented.len(), 24);
 		for (key, openapi) in documented {
-			assert!(openapi().is_object(), "{key} names metadata that openapi.json lacks");
+			assert!(openapi.get().is_object(), "{key} names metadata that openapi.json lacks");
 		}
 	}
 }

@@ -2,7 +2,7 @@
 //!
 //! The metadata is data, not behavior: `openapi.json` holds it exactly as
 //! upstream wrote it, copied by `parity/gen/openapi_metadata.test.ts`. An
-//! endpoint names its entry in [`Endpoint::openapi`](super::Endpoint::openapi).
+//! endpoint names its entry with [`OpenApi::upstream`](super::OpenApi::upstream).
 
 use std::sync::LazyLock;
 
@@ -30,10 +30,10 @@ mod tests {
 		endpoints.extend(jwt::Jwt::new(&options).endpoints());
 		endpoints.extend(multi_session::MultiSession::new(&options).endpoints());
 		endpoints.extend(api_key::ApiKeyPlugin::new(&options).endpoints());
-		let documented: Vec<_> = endpoints.iter().filter_map(|e| Some((e.key.as_ref(), e.openapi?))).collect();
+		let documented: Vec<_> = endpoints.iter().filter_map(|e| Some((e.key.as_ref(), e.openapi.clone()?))).collect();
 		assert!(documented.len() > 40, "only {} endpoints carry metadata", documented.len());
 		for (key, openapi) in documented {
-			assert!(openapi().is_object(), "{key} names metadata that openapi.json lacks");
+			assert!(openapi.get().is_object(), "{key} names metadata that openapi.json lacks");
 		}
 	}
 }

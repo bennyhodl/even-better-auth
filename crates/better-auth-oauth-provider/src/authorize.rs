@@ -741,7 +741,7 @@ pub async fn run_authorize(ctx: &mut Ctx, settings: AuthorizeSettings, accept_js
 pub fn endpoint() -> Endpoint {
 	Endpoint {
 		allowed_media_types: Some(&["application/x-www-form-urlencoded"]),
-		openapi: Some(|| crate::openapi("oauth2Authorize")),
+		openapi: Some(crate::openapi("oauth2Authorize")),
 		..Endpoint::new("oauth2Authorize", "/oauth2/authorize", &["GET", "POST"], |ctx| boxed(authorize_endpoint(ctx)))
 	}
 }

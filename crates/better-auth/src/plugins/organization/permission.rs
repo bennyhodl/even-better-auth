@@ -225,7 +225,7 @@ pub(super) fn endpoint() -> Endpoint {
 		}),
 		require_headers: true,
 		middleware: &[session_middleware],
-		openapi: Some(|| {
+		openapi: Some(crate::api::OpenApi::new(|| {
 			json!({
 				"description": "Check if the user has permission",
 				"requestBody": { "content": { "application/json": { "schema": {
@@ -245,7 +245,7 @@ pub(super) fn endpoint() -> Endpoint {
 					}),
 				),
 			})
-		}),
+		})),
 		..Endpoint::new("hasPermission", "/organization/has-permission", &["POST"], |ctx| boxed(has_permission_endpoint(ctx)))
 	}
 }

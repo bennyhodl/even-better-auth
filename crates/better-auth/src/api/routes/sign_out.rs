@@ -19,7 +19,7 @@ pub fn endpoint() -> Endpoint {
 				("state", v::optional(v::describe(v::string(), "State to pass to the provider logout endpoint"))),
 			]))
 		}),
-		openapi: Some(|| crate::api::openapi::metadata("core", "signOut")),
+		openapi: Some(crate::api::OpenApi::upstream("core", "signOut")),
 		..Endpoint::new("signOut", "/sign-out", &["POST"], |ctx| boxed(sign_out(ctx)))
 	}
 }

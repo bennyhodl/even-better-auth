@@ -379,30 +379,33 @@ impl Plugin for DeviceAuthorization {
 				clone_request: true,
 				no_store: true,
 				allowed_media_types: Some(&["application/json", "application/x-www-form-urlencoded"]),
-				openapi: Some(openapi::device_code),
+				openapi: Some({
+					let grant = self.options.grant.clone();
+					crate::api::OpenApi::new(move || openapi::device_code(grant.as_deref()))
+				}),
 				..Endpoint::new("deviceCode", "/device/code", &["POST"], |ctx| boxed(device_code(ctx)))
 			},
 			Endpoint {
 				body: Some(device_token_body),
 				no_store: true,
-				openapi: Some(openapi::device_token),
+				openapi: Some(crate::api::OpenApi::new(openapi::device_token)),
 				..Endpoint::new("deviceToken", "/device/token", &["POST"], |ctx| boxed(device_token(ctx)))
 			},
 			Endpoint {
 				query: Some(|| v::object(vec![("user_code", v::describe(v::string(), "The user code to verify"))])),
-				openapi: Some(openapi::device_verify),
+				openapi: Some(crate::api::OpenApi::new(openapi::device_verify)),
 				..Endpoint::new("deviceVerify", "/device", &["GET"], |ctx| boxed(device_verify(ctx)))
 			},
 			Endpoint {
 				body: Some(|| v::object(vec![("userCode", v::describe(v::string(), "The user code to approve"))])),
 				require_headers: true,
-				openapi: Some(openapi::device_approve),
+				openapi: Some(crate::api::OpenApi::new(openapi::device_approve)),
 				..Endpoint::new("deviceApprove", "/device/approve", &["POST"], |ctx| boxed(decide(ctx, Decision::Approve)))
 			},
 			Endpoint {
 				body: Some(|| v::object(vec![("userCode", v::describe(v::string(), "The user code to deny"))])),
 				require_headers: true,
-				openapi: Some(openapi::device_deny),
+				openapi: Some(crate::api::OpenApi::new(openapi::device_deny)),
 				..Endpoint::new("deviceDeny", "/device/deny", &["POST"], |ctx| boxed(decide(ctx, Decision::Deny)))
 			},
 		]
@@ -894,10 +897,27 @@ mod openapi {
 		})
 	}
 
-	pub fn device_code() -> Value {
-		json!({
-			"description": "Request a device and user code\n\nFollow [rfc8628#section-3.2](https://datatracker.ietf.org/doc/html/rfc8628#section-3.2)",
-			"responses": {
+	/// The request is the base fields and the grant's, and the responses
+	/// the grant's and the plugin's, its error codes among the plugin's.
+	pub fn device_code(grant: Option<&dyn super::Grant>) -> Value {
+		let mut body = crate::plugins::open_api::body_schema(&super::device_code_body(grant.is_some()));
+		let mut codes: Vec<String> = super::REQUEST_ERROR_CODES.iter().map(|c| c.to_string()).collect();
+		let mut responses = serde_json::Map::new();
+		if let Some(grant) = grant {
+			for (name, field) in grant.request_schema_fields() {
+				// A host's field validates with a function, which documents
+				// nothing.
+				let schema = match field {
+					super::RequestField::Schema(schema) => crate::plugins::open_api::body_schema(&schema),
+					super::RequestField::Validator(_) => json!({}),
+				};
+				body["properties"][name] = schema;
+			}
+			codes.extend(grant.request_error_codes());
+			responses.extend(grant.request_openapi_responses());
+		}
+		let codes: Vec<&str> = codes.iter().map(String::as_str).collect();
+		let own = json!({
 				"200": {
 					"description": "Success",
 					"content": json_content(json!({
@@ -920,9 +940,14 @@ mod openapi {
 						},
 					})),
 				},
-				"400": { "description": "Error response", "content": error(&super::REQUEST_ERROR_CODES) },
+				"400": { "description": "Error response", "content": error(&codes) },
 				"500": { "description": "Server error", "content": error(&["server_error"]) },
-			},
+		});
+		responses.extend(own.as_object().cloned().unwrap_or_default());
+		json!({
+			"description": "Request a device and user code\n\nFollow [rfc8628#section-3.2](https://datatracker.ietf.org/doc/html/rfc8628#section-3.2)",
+			"requestBody": { "required": true, "content": json_content(body) },
+			"responses": responses,
 		})
 	}
 

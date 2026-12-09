@@ -77,7 +77,7 @@ pub struct Endpoint {
 	/// `metadata.openapi` upstream, as that JSON: `operationId`,
 	/// `description`, `tags`, `parameters`, `requestBody`, `responses`. The
 	/// open-api plugin documents the endpoint from it and from the schemas.
-	pub openapi: Option<fn() -> Value>,
+	pub openapi: Option<OpenApi>,
 	/// better-call's `onValidationError`: the error a body or query that
 	/// fails its schema throws, in place of `VALIDATION_ERROR`.
 	pub on_validation_error: Option<fn(&[validation::Issue]) -> Error>,
@@ -86,6 +86,35 @@ pub struct Endpoint {
 	/// Set for endpoints implemented outside Rust; `handler` is then
 	/// [`external::handler`].
 	pub external: Option<Arc<external::ExternalEndpoint>>,
+}
+
+/// An endpoint's `metadata.openapi`, made when the open-api plugin documents
+/// the endpoint. A function rather than a value: most endpoints read theirs
+/// from upstream's table, and a plugin's may depend on how it was built (the
+/// device-authorization grant's request fields).
+#[derive(Clone)]
+pub struct OpenApi(Arc<crate::dyn_send_sync!(Fn() -> Value)>);
+
+impl OpenApi {
+	pub fn new(f: impl Fn() -> Value + crate::runtime::MaybeSend + crate::runtime::MaybeSync + 'static) -> Self {
+		OpenApi(Arc::new(f))
+	}
+
+	/// Upstream's `metadata.openapi` of endpoint `key`, which `owner` (`core`
+	/// or a plugin's id) has.
+	pub fn upstream(owner: &'static str, key: &'static str) -> Self {
+		OpenApi::new(move || openapi::metadata(owner, key))
+	}
+
+	pub fn get(&self) -> Value {
+		(self.0)()
+	}
+}
+
+impl std::fmt::Debug for OpenApi {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.write_str("OpenApi")
+	}
 }
 
 impl Endpoint {

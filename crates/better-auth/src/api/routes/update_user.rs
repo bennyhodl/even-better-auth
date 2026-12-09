@@ -20,7 +20,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 			operation_id: Some("updateUser"),
 			body: Some(|| v::keyed_record(v::describe(v::string(), "Field name must be a string"), v::any())),
 			middleware: &[session_middleware],
-			openapi: Some(|| crate::api::openapi::metadata("core", "updateUser")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "updateUser")),
 			..Endpoint::new("updateUser", "/update-user", &["POST"], |ctx| boxed(update_user(ctx)))
 		},
 		Endpoint {
@@ -33,7 +33,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 				])
 			}),
 			middleware: &[sensitive_session_middleware],
-			openapi: Some(|| crate::api::openapi::metadata("core", "changePassword")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "changePassword")),
 			..Endpoint::new("changePassword", "/change-password", &["POST"], |ctx| boxed(change_password(ctx)))
 		},
 		Endpoint {
@@ -52,7 +52,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 				])
 			}),
 			middleware: &[sensitive_session_middleware],
-			openapi: Some(|| crate::api::openapi::metadata("core", "deleteUser")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "deleteUser")),
 			..Endpoint::new("deleteUser", "/delete-user", &["POST"], |ctx| boxed(delete_user(ctx)))
 		},
 		Endpoint {
@@ -63,7 +63,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 				])
 			}),
 			middleware: &[callback_origin_check],
-			openapi: Some(|| crate::api::openapi::metadata("core", "deleteUserCallback")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "deleteUserCallback")),
 			..Endpoint::new("deleteUserCallback", "/delete-user/callback", &["GET"], |ctx| boxed(delete_user_callback(ctx)))
 		},
 		Endpoint {
@@ -74,7 +74,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 				])
 			}),
 			middleware: &[sensitive_session_middleware],
-			openapi: Some(|| crate::api::openapi::metadata("core", "changeEmail")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "changeEmail")),
 			..Endpoint::new("changeEmail", "/change-email", &["POST"], |ctx| boxed(change_email(ctx)))
 		},
 	]

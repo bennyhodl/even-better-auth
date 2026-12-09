@@ -556,7 +556,7 @@ impl Plugin for EmailOtp {
 				operation_id: Some("sendEmailVerificationOTP"),
 				middleware: &[form_csrf],
 				body: Some(|| v::object(vec![("email", v::describe(v::string(), "Email address to send the OTP")), ("type", otp_type_schema())])),
-				openapi: Some(|| crate::api::openapi::metadata("email-otp", "sendVerificationOTP")),
+				openapi: Some(crate::api::OpenApi::upstream("email-otp", "sendVerificationOTP")),
 				..Endpoint::new("sendVerificationOTP", "/email-otp/send-verification-otp", &["POST"], |ctx| boxed(send_verification_otp(ctx)))
 			},
 			Endpoint {
@@ -568,13 +568,13 @@ impl Plugin for EmailOtp {
 						("otp", v::describe(v::string(), "OTP to verify")),
 					])
 				}),
-				openapi: Some(|| crate::api::openapi::metadata("email-otp", "checkVerificationOTP")),
+				openapi: Some(crate::api::OpenApi::upstream("email-otp", "checkVerificationOTP")),
 				..Endpoint::new("checkVerificationOTP", "/email-otp/check-verification-otp", &["POST"], |ctx| boxed(check_verification_otp(ctx)))
 			},
 			Endpoint {
 				operation_id: Some("requestPasswordResetWithEmailOTP"),
 				body: Some(email_body),
-				openapi: Some(|| crate::api::openapi::metadata("email-otp", "requestPasswordResetEmailOTP")),
+				openapi: Some(crate::api::OpenApi::upstream("email-otp", "requestPasswordResetEmailOTP")),
 				..Endpoint::new("requestPasswordResetEmailOTP", "/email-otp/request-password-reset", &["POST"], |ctx| {
 					boxed(request_password_reset(ctx))
 				})
@@ -582,7 +582,7 @@ impl Plugin for EmailOtp {
 			Endpoint {
 				operation_id: Some("forgetPasswordWithEmailOTP"),
 				body: Some(email_body),
-				openapi: Some(|| crate::api::openapi::metadata("email-otp", "forgetPasswordEmailOTP")),
+				openapi: Some(crate::api::OpenApi::upstream("email-otp", "forgetPasswordEmailOTP")),
 				..Endpoint::new("forgetPasswordEmailOTP", "/forget-password/email-otp", &["POST"], |ctx| boxed(forget_password(ctx)))
 			},
 			Endpoint {
@@ -594,7 +594,7 @@ impl Plugin for EmailOtp {
 						("password", v::describe(v::string(), "New password")),
 					])
 				}),
-				openapi: Some(|| crate::api::openapi::metadata("email-otp", "resetPasswordEmailOTP")),
+				openapi: Some(crate::api::OpenApi::upstream("email-otp", "resetPasswordEmailOTP")),
 				..Endpoint::new("resetPasswordEmailOTP", "/email-otp/reset-password", &["POST"], |ctx| boxed(reset_password(ctx)))
 			},
 		]

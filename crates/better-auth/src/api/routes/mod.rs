@@ -45,7 +45,7 @@ pub fn core_endpoints() -> Vec<Endpoint> {
 
 fn ok_endpoint() -> Endpoint {
 	Endpoint {
-		openapi: Some(|| crate::api::openapi::metadata("core", "ok")),
+		openapi: Some(crate::api::OpenApi::upstream("core", "ok")),
 		..Endpoint::new("ok", "/ok", &["GET"], |ctx| boxed(async move { ctx.json(json!({ "ok": true })) }))
 	}
 }
@@ -78,7 +78,7 @@ pub async fn run_callback(ctx: &super::Ctx, f: &Callback, args: Vec<Value>) {
 
 fn error_endpoint() -> Endpoint {
 	Endpoint {
-		openapi: Some(|| crate::api::openapi::metadata("core", "error")),
+		openapi: Some(crate::api::OpenApi::upstream("core", "error")),
 		..Endpoint::new("error", "/error", &["GET"], |ctx| {
 			boxed(async move {
 				use super::{RawResponse, Reply};

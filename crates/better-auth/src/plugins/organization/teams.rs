@@ -458,12 +458,12 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 					),
 				])
 			}),
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"description": "Create a new team within an organization",
 					"responses": success("Team created successfully", team_response("Unique identifier of the created team", "Name of the team")),
 				})
-			}),
+			})),
 			..Endpoint::new("createTeam", "/organization/create-team", &["POST"], |ctx| boxed(create_team(ctx)))
 		},
 		Endpoint {
@@ -478,14 +478,14 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			}),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				let schema = json!({
 					"type": "array",
 					"items": team_response("Unique identifier of the team", "Name of the team"),
 					"description": "Array of team objects within the organization",
 				});
 				json!({ "description": "List all teams in an organization", "responses": success("Teams retrieved successfully", schema) })
-			}),
+			})),
 			..Endpoint::new("listOrganizationTeams", "/organization/list-teams", &["GET"], |ctx| boxed(list_organization_teams(ctx)))
 		},
 		Endpoint {
@@ -501,12 +501,12 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 					),
 				])
 			}),
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"description": "Remove a team from an organization",
 					"responses": success("Team removed successfully", message_response("Team removed successfully.")),
 				})
-			}),
+			})),
 			..Endpoint::new("removeTeam", "/organization/remove-team", &["POST"], |ctx| boxed(remove_team(ctx)))
 		},
 		Endpoint {
@@ -518,12 +518,12 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			}),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"description": "Update an existing team in an organization",
 					"responses": success("Team updated successfully", team_response("Unique identifier of the updated team", "Updated name of the team")),
 				})
-			}),
+			})),
 			..Endpoint::new("updateTeam", "/organization/update-team", &["POST"], |ctx| boxed(update_team(ctx)))
 		},
 		Endpoint {
@@ -535,9 +535,9 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			}),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(
+			openapi: Some(crate::api::OpenApi::new(
 				|| json!({ "description": "Set the active team for the current active organization", "responses": success("Success", team_ref()) }),
-			),
+			)),
 			..Endpoint::new("setActiveTeam", "/organization/set-active-team", &["POST"], |ctx| boxed(set_active_team(ctx)))
 		},
 		Endpoint {
@@ -555,13 +555,13 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			}),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				let schema = json!({ "type": "array", "items": team_ref(), "description": "Array of team objects within the organization" });
 				json!({
 					"description": "List teams for a user. Without parameters, returns teams for the current user across every organization they belong to. Pass `organizationId` to scope the result to a specific organization. Pass `userId` to list teams for another member; this requires `member:update` permission in the target organization (the explicit `organizationId` if provided, otherwise the session's active organization).",
 					"responses": success("Teams retrieved successfully", schema),
 				})
-			}),
+			})),
 			..Endpoint::new("listUserTeams", "/organization/list-user-teams", &["GET"], |ctx| boxed(list_user_teams(ctx)))
 		},
 		Endpoint {
@@ -576,11 +576,11 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			}),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				let schema =
 					json!({ "type": "array", "items": team_member_response(), "description": "Array of team member objects within the team" });
 				json!({ "description": "List the members of the given team.", "responses": success("Teams retrieved successfully", schema) })
-			}),
+			})),
 			..Endpoint::new("listTeamMembers", "/organization/list-team-members", &["GET"], |ctx| boxed(list_team_members(ctx)))
 		},
 		Endpoint {
@@ -589,21 +589,21 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			}),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(
+			openapi: Some(crate::api::OpenApi::new(
 				|| json!({ "description": "The newly created member", "responses": success("Team member created successfully", team_member_response()) }),
-			),
+			)),
 			..Endpoint::new("addTeamMember", "/organization/add-team-member", &["POST"], |ctx| boxed(add_team_member(ctx)))
 		},
 		Endpoint {
 			body: Some(|| team_member_body("The team the user should be removed from.", "The user which should be removed from the team.")),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"description": "Remove a member from a team",
 					"responses": success("Team member removed successfully", message_response("Team member removed successfully.")),
 				})
-			}),
+			})),
 			..Endpoint::new("removeTeamMember", "/organization/remove-team-member", &["POST"], |ctx| boxed(remove_team_member(ctx)))
 		},
 	]

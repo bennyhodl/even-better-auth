@@ -28,14 +28,14 @@ pub fn endpoints() -> Vec<Endpoint> {
 				])
 			}),
 			middleware: &[redirect_origin_check],
-			openapi: Some(|| crate::api::openapi::metadata("core", "requestPasswordReset")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "requestPasswordReset")),
 			..Endpoint::new("requestPasswordReset", "/request-password-reset", &["POST"], |ctx| boxed(request_password_reset(ctx)))
 		},
 		Endpoint {
 			operation_id: Some("resetPasswordCallback"),
 			query: Some(|| v::object(vec![("callbackURL", v::describe(v::string(), "The URL to redirect the user to reset their password"))])),
 			middleware: &[callback_origin_check],
-			openapi: Some(|| crate::api::openapi::metadata("core", "requestPasswordResetCallback")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "requestPasswordResetCallback")),
 			..Endpoint::new("requestPasswordResetCallback", "/reset-password/:token", &["GET"], |ctx| boxed(request_password_reset_callback(ctx)))
 		},
 		Endpoint {
@@ -47,13 +47,13 @@ pub fn endpoints() -> Vec<Endpoint> {
 					("token", v::optional(v::describe(v::string(), "The token to reset the password"))),
 				])
 			}),
-			openapi: Some(|| crate::api::openapi::metadata("core", "resetPassword")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "resetPassword")),
 			..Endpoint::new("resetPassword", "/reset-password", &["POST"], |ctx| boxed(reset_password(ctx)))
 		},
 		Endpoint {
 			body: Some(|| v::object(vec![("password", v::describe(v::string(), "The password to verify"))])),
 			middleware: &[sensitive_session_middleware],
-			openapi: Some(|| crate::api::openapi::metadata("core", "verifyPassword")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "verifyPassword")),
 			..Endpoint::new("verifyPassword", "/verify-password", &["POST"], |ctx| boxed(verify_password(ctx)))
 		},
 	]

@@ -333,7 +333,7 @@ pub fn get_session_endpoint() -> Endpoint {
 		query: Some(get_session_query),
 		require_headers: true,
 		disable_body: true,
-		openapi: Some(|| crate::api::openapi::metadata("core", "getSession")),
+		openapi: Some(crate::api::OpenApi::upstream("core", "getSession")),
 		..Endpoint::new("getSession", "/get-session", &["GET", "POST"], |ctx| boxed(get_session(ctx)))
 	}
 }
@@ -533,7 +533,7 @@ pub fn list_sessions_endpoint() -> Endpoint {
 		operation_id: Some("listUserSessions"),
 		middleware: &[fresh_session_middleware],
 		require_headers: true,
-		openapi: Some(|| crate::api::openapi::metadata("core", "listSessions")),
+		openapi: Some(crate::api::OpenApi::upstream("core", "listSessions")),
 		..Endpoint::new("listSessions", "/list-sessions", &["GET"], |ctx| {
 			boxed(async move {
 				let scope = ctx.scope().clone();
@@ -566,7 +566,7 @@ pub fn revoke_session_endpoint() -> Endpoint {
 		body: Some(|| v::object(vec![("token", v::describe(v::string(), "The token to revoke"))])),
 		middleware: &[sensitive_session_middleware],
 		require_headers: true,
-		openapi: Some(|| crate::api::openapi::metadata("core", "revokeSession")),
+		openapi: Some(crate::api::OpenApi::upstream("core", "revokeSession")),
 		..Endpoint::new("revokeSession", "/revoke-session", &["POST"], |ctx| {
 			boxed(async move {
 				let token = ctx.body_str("token").unwrap_or_default().to_string();
@@ -594,7 +594,7 @@ pub fn revoke_sessions_endpoint() -> Endpoint {
 	Endpoint {
 		middleware: &[sensitive_session_middleware],
 		require_headers: true,
-		openapi: Some(|| crate::api::openapi::metadata("core", "revokeSessions")),
+		openapi: Some(crate::api::OpenApi::upstream("core", "revokeSessions")),
 		..Endpoint::new("revokeSessions", "/revoke-sessions", &["POST"], |ctx| {
 			boxed(async move {
 				let scope = ctx.scope().clone();
@@ -614,7 +614,7 @@ pub fn revoke_other_sessions_endpoint() -> Endpoint {
 	Endpoint {
 		middleware: &[sensitive_session_middleware],
 		require_headers: true,
-		openapi: Some(|| crate::api::openapi::metadata("core", "revokeOtherSessions")),
+		openapi: Some(crate::api::OpenApi::upstream("core", "revokeOtherSessions")),
 		..Endpoint::new("revokeOtherSessions", "/revoke-other-sessions", &["POST"], |ctx| {
 			boxed(async move {
 				let scope = ctx.scope().clone();
@@ -641,7 +641,7 @@ pub fn update_session_endpoint() -> Endpoint {
 		operation_id: Some("updateSession"),
 		body: Some(|| v::keyed_record(v::describe(v::string(), "Field name must be a string"), v::any())),
 		middleware: &[session_middleware],
-		openapi: Some(|| crate::api::openapi::metadata("core", "updateSession")),
+		openapi: Some(crate::api::OpenApi::upstream("core", "updateSession")),
 		..Endpoint::new("updateSession", "/update-session", &["POST"], |ctx| boxed(update_session(ctx)))
 	}
 }

@@ -409,14 +409,14 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			}),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				let names = ["id", "email", "role", "organizationId", "inviterId", "status", "expiresAt", "createdAt"];
 				json!({
 					"operationId": "createOrganizationInvitation",
 					"description": "Create an invitation to an organization",
 					"responses": success("Success", json!({ "type": "object", "properties": strings(&names), "required": names })),
 				})
-			}),
+			})),
 			..Endpoint::new("createInvitation", "/organization/invite-member", &["POST"], |ctx| boxed(create_invitation(ctx)))
 		},
 		// Upstream writes this endpoint's `openapi` beside `metadata`, where
@@ -431,16 +431,16 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			body: Some(|| invitation_id_body("The ID of the invitation to accept")),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				let schema = json!({ "type": "object", "properties": { "invitation": { "type": "object" }, "member": { "type": "object" } } });
 				json!({ "description": "Accept an invitation to an organization", "responses": success("Success", schema) })
-			}),
+			})),
 			..Endpoint::new("acceptInvitation", "/organization/accept-invitation", &["POST"], |ctx| boxed(accept_invitation(ctx)))
 		},
 		Endpoint {
 			query: Some(|| v::object(vec![("id", v::describe(v::string(), "The ID of the invitation to get"))])),
 			require_headers: true,
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				let names = [
 					"id",
 					"email",
@@ -457,20 +457,20 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 					"description": "Get an invitation by ID",
 					"responses": success("Success", json!({ "type": "object", "properties": strings(&names), "required": names })),
 				})
-			}),
+			})),
 			..Endpoint::new("getInvitation", "/organization/get-invitation", &["GET"], |ctx| boxed(get_invitation(ctx)))
 		},
 		Endpoint {
 			body: Some(|| invitation_id_body("The ID of the invitation to reject")),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				let schema = json!({
 					"type": "object",
 					"properties": { "invitation": { "type": "object" }, "member": { "type": "object", "nullable": true } },
 				});
 				json!({ "description": "Reject an invitation to an organization", "responses": success("Success", schema) })
-			}),
+			})),
 			..Endpoint::new("rejectInvitation", "/organization/reject-invitation", &["POST"], |ctx| boxed(reject_invitation(ctx)))
 		},
 		Endpoint {
@@ -494,7 +494,7 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 					)),
 				)]))
 			}),
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				let mut properties = strings(&["id", "email", "role", "organizationId", "organizationName"]);
 				properties["inviterId"] = json!({ "type": "string", "description": "The ID of the user who created the invitation" });
 				properties["teamId"] =
@@ -510,7 +510,7 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 						json!({ "type": "array", "items": { "type": "object", "properties": properties, "required": required } }),
 					),
 				})
-			}),
+			})),
 			..Endpoint::new("listUserInvitations", "/organization/list-user-invitations", &["GET"], |ctx| boxed(list_user_invitations(ctx)))
 		},
 	]

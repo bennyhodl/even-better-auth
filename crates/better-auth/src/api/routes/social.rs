@@ -88,7 +88,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 		Endpoint {
 			operation_id: Some("socialSignIn"),
 			body: Some(sign_in_social_body),
-			openapi: Some(|| crate::api::openapi::metadata("core", "signInSocial")),
+			openapi: Some(crate::api::OpenApi::upstream("core", "signInSocial")),
 			..Endpoint::new("signInSocial", "/sign-in/social", &["POST"], |ctx| boxed(sign_in_social(ctx)))
 		},
 		Endpoint {

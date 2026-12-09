@@ -26,7 +26,7 @@ pub fn email_endpoint() -> Endpoint {
 			])
 		}),
 		allowed_media_types: Some(&["application/x-www-form-urlencoded", "application/json"]),
-		openapi: Some(|| crate::api::openapi::metadata("core", "signInEmail")),
+		openapi: Some(crate::api::OpenApi::upstream("core", "signInEmail")),
 		..Endpoint::new("signInEmail", "/sign-in/email", &["POST"], |ctx| boxed(sign_in_email(ctx)))
 	}
 }

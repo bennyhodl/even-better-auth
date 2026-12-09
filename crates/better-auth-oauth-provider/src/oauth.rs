@@ -441,7 +441,7 @@ fn register_endpoint() -> Endpoint {
 			];
 			invalid_request(issues, &by_field, "invalid_client_metadata")
 		}),
-		openapi: Some(|| crate::openapi("registerOAuthClient")),
+		openapi: Some(crate::openapi("registerOAuthClient")),
 		..Endpoint::new("registerOAuthClient", "/oauth2/register", &["POST"], |ctx| boxed(crate::register::register_endpoint(ctx)))
 	}
 }
@@ -533,13 +533,13 @@ fn flow_endpoints() -> Vec<Endpoint> {
 		Endpoint {
 			body: Some(consent_body),
 			middleware: &[session_middleware],
-			openapi: Some(|| crate::openapi("oauth2Consent")),
+			openapi: Some(crate::openapi("oauth2Consent")),
 			..Endpoint::new("oauth2Consent", "/oauth2/consent", &["POST"], |ctx| boxed(crate::consent::consent_endpoint(ctx)))
 		},
 		Endpoint {
 			body: Some(continue_body),
 			middleware: &[session_middleware],
-			openapi: Some(|| crate::openapi("oauth2Continue")),
+			openapi: Some(crate::openapi("oauth2Continue")),
 			..Endpoint::new("oauth2Continue", "/oauth2/continue", &["POST"], |ctx| boxed(crate::consent::continue_endpoint(ctx)))
 		},
 		Endpoint {
@@ -555,7 +555,7 @@ fn flow_endpoints() -> Vec<Endpoint> {
 				];
 				crate::oauth_endpoint::invalid_request(issues, &by_field, "invalid_request")
 			}),
-			openapi: Some(|| crate::openapi("oauth2Token")),
+			openapi: Some(crate::openapi("oauth2Token")),
 			..Endpoint::new("oauth2Token", "/oauth2/token", &["POST"], |ctx| boxed(crate::token::token_endpoint(ctx)))
 		},
 		Endpoint {
@@ -565,7 +565,7 @@ fn flow_endpoints() -> Vec<Endpoint> {
 			no_store: true,
 			allowed_media_types: Some(&["application/x-www-form-urlencoded"]),
 			on_validation_error: Some(oauth_validation_error),
-			openapi: Some(|| crate::openapi("oauth2Introspect")),
+			openapi: Some(crate::openapi("oauth2Introspect")),
 			..Endpoint::new("oauth2Introspect", "/oauth2/introspect", &["POST"], |ctx| boxed(crate::introspect::introspect_endpoint(ctx)))
 		},
 		Endpoint {
@@ -573,14 +573,14 @@ fn flow_endpoints() -> Vec<Endpoint> {
 			body: Some(token_lookup_body),
 			allowed_media_types: Some(&["application/x-www-form-urlencoded"]),
 			on_validation_error: Some(oauth_validation_error),
-			openapi: Some(|| crate::openapi("oauth2Revoke")),
+			openapi: Some(crate::openapi("oauth2Revoke")),
 			..Endpoint::new("oauth2Revoke", "/oauth2/revoke", &["POST"], |ctx| boxed(crate::revoke::revoke_endpoint(ctx)))
 		},
 		Endpoint {
 			body: Some(|| v::optional(v::loose(vec![("access_token", text())]))),
 			no_store: true,
 			allowed_media_types: Some(&["application/x-www-form-urlencoded"]),
-			openapi: Some(|| crate::openapi("oauth2UserInfo")),
+			openapi: Some(crate::openapi("oauth2UserInfo")),
 			..Endpoint::new("oauth2UserInfo", "/oauth2/userinfo", &["GET", "POST"], |ctx| boxed(crate::userinfo::user_info_endpoint(ctx)))
 		},
 		Endpoint {
@@ -590,7 +590,7 @@ fn flow_endpoints() -> Vec<Endpoint> {
 			// The generated client sends JSON.
 			allowed_media_types: Some(&["application/x-www-form-urlencoded", "application/json"]),
 			on_validation_error: Some(oauth_validation_error),
-			openapi: Some(|| crate::openapi("oauth2EndSession")),
+			openapi: Some(crate::openapi("oauth2EndSession")),
 			..Endpoint::new("oauth2EndSession", "/oauth2/end-session", &["GET", "POST"], |ctx| boxed(crate::logout::end_session_endpoint(ctx)))
 		},
 		Endpoint {
