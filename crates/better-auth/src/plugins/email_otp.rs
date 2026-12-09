@@ -218,10 +218,6 @@ fn hash_otp(otp: &str) -> String {
 	crate::crypto::b64url_encode(&crate::crypto::sha256(otp.as_bytes()))
 }
 
-fn constant_time_eq(a: &str, b: &str) -> bool {
-	a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 fn in_seconds(secs: i64) -> String {
 	crate::time::iso(crate::runtime::from_ms(crate::runtime::now_ms() + secs * 1000))
 }
@@ -247,11 +243,13 @@ impl Config {
 
 	async fn verify_stored(&self, auth: &AuthContext, stored: &str, otp: &str) -> Result<bool> {
 		Ok(match &self.store {
-			Store::Builtin(StoreOtp::Plain) => constant_time_eq(otp, stored),
-			Store::Builtin(StoreOtp::Hashed) => constant_time_eq(&hash_otp(otp), stored),
-			Store::Builtin(StoreOtp::Encrypted) => constant_time_eq(&crate::crypto::symmetric_decrypt(auth.symmetric_key(), stored)?, otp),
-			Store::Hash(f) => constant_time_eq(&as_string(f.call(vec![json!(otp)]).await?)?, stored),
-			Store::Crypt { decrypt, .. } => constant_time_eq(&as_string(decrypt.call(vec![json!(stored)]).await?)?, otp),
+			Store::Builtin(StoreOtp::Plain) => crate::crypto::constant_time_eq(otp, stored),
+			Store::Builtin(StoreOtp::Hashed) => crate::crypto::constant_time_eq(&hash_otp(otp), stored),
+			Store::Builtin(StoreOtp::Encrypted) => {
+				crate::crypto::constant_time_eq(&crate::crypto::symmetric_decrypt(auth.symmetric_key(), stored)?, otp)
+			}
+			Store::Hash(f) => crate::crypto::constant_time_eq(&as_string(f.call(vec![json!(otp)]).await?)?, stored),
+			Store::Crypt { decrypt, .. } => crate::crypto::constant_time_eq(&as_string(decrypt.call(vec![json!(stored)]).await?)?, otp),
 		})
 	}
 

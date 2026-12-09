@@ -61,7 +61,7 @@ pub(super) fn parse(
 			Ok(None) => {}
 			Err(found) => issues.extend(found.into_iter().map(|issue| {
 				let path = at[1..].iter().map(|s| s.to_string()).chain([key.clone()]).chain(issue.path).collect();
-				Issue { path, message: issue.message }
+				Issue { path, ..issue }
 			})),
 		}
 	}

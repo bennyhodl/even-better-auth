@@ -451,9 +451,11 @@ fn validator_issues(field: &str, result: &Value) -> Vec<Issue> {
 		.and_then(Value::as_array)
 		.into_iter()
 		.flatten()
-		.map(|i| Issue {
-			path: std::iter::once(field.to_string()).chain(i.get("path").and_then(Value::as_array).into_iter().flatten().map(segment)).collect(),
-			message: i.get("message").and_then(Value::as_str).unwrap_or_default().to_string(),
+		.map(|i| {
+			Issue::new(
+				std::iter::once(field.to_string()).chain(i.get("path").and_then(Value::as_array).into_iter().flatten().map(segment)).collect(),
+				i.get("message").and_then(Value::as_str).unwrap_or_default(),
+			)
 		})
 		.collect()
 }
@@ -473,7 +475,7 @@ async fn validate_request(ctx: &Ctx, grant: Option<&dyn Grant>) -> Result<Map<St
 			RequestField::Schema(schema) => match v::validate(&schema, given) {
 				Ok(parsed) => parsed,
 				Err(found) => {
-					let under_field = |Issue { path, message }| Issue { path: std::iter::once(name.clone()).chain(path).collect(), message };
+					let under_field = |issue: Issue| Issue { path: std::iter::once(name.clone()).chain(issue.path).collect(), ..issue };
 					issues.extend(found.into_iter().map(under_field));
 					None
 				}

@@ -78,6 +78,9 @@ pub struct Endpoint {
 	/// `description`, `tags`, `parameters`, `requestBody`, `responses`. The
 	/// open-api plugin documents the endpoint from it and from the schemas.
 	pub openapi: Option<fn() -> Value>,
+	/// better-call's `onValidationError`: the error a body or query that
+	/// fails its schema throws, in place of `VALIDATION_ERROR`.
+	pub on_validation_error: Option<fn(&[validation::Issue]) -> Error>,
 	pub middleware: &'static [Middleware],
 	pub handler: Handler,
 	/// Set for endpoints implemented outside Rust; `handler` is then
@@ -102,6 +105,7 @@ impl Endpoint {
 			no_store: false,
 			allowed_media_types: None,
 			openapi: None,
+			on_validation_error: None,
 			middleware: &[],
 			handler,
 			external: None,
@@ -351,16 +355,20 @@ pub(crate) async fn run_endpoint(ctx: &mut Ctx) -> Result<Reply> {
 			}
 		}
 	}
+	let failed = |issues: Vec<validation::Issue>, validating: &str| match endpoint.on_validation_error {
+		Some(on_error) => on_error(&issues),
+		None => validation_error(&validation::format_issues(&issues, validating)),
+	};
 	if let Some(schema) = endpoint.body {
 		match validation::validate(&schema(), ctx.body_opt()) {
 			Ok(v) => ctx.body = v.unwrap_or(Value::Null),
-			Err(issues) => return Err(validation_error(&validation::format_issues(&issues, "body"))),
+			Err(issues) => return Err(failed(issues, "body")),
 		}
 	}
 	if let Some(schema) = endpoint.query {
 		match validation::validate(&schema(), ctx.query_opt()) {
 			Ok(v) => ctx.query = v.unwrap_or(Value::Null),
-			Err(issues) => return Err(validation_error(&validation::format_issues(&issues, "query"))),
+			Err(issues) => return Err(failed(issues, "query")),
 		}
 	}
 	if endpoint.require_headers && ctx.headers.is_none() {

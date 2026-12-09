@@ -31,6 +31,12 @@ pub fn string(v: &Value) -> String {
 	}
 }
 
+/// `String.prototype.trim`: JavaScript's whitespace is Unicode's without
+/// U+0085 and with U+FEFF.
+pub fn trim(text: &str) -> &str {
+	text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
