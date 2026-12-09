@@ -168,6 +168,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "better-auth-mcp"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "better-auth",
+ "better-auth-oauth-provider",
+ "http",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "better-auth-oauth-provider"
 version = "0.1.0"
 dependencies = [
@@ -192,6 +206,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "better-auth",
+ "better-auth-mcp",
  "better-auth-oauth-provider",
  "http",
  "indexmap",
