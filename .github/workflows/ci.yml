@@ -93,12 +93,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Test
-        run: cargo test -p better-auth --features sqlx-sqlite,sqlx-postgres,tower,reqwest
+        run: cargo test --workspace --exclude better-auth-wasm --features better-auth/sqlx-sqlite,better-auth/sqlx-postgres,better-auth/tower,better-auth/reqwest
 
       - name: Test against Postgres
         env:
           POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/better_auth
-        run: cargo test -p better-auth --features sqlx-sqlite,sqlx-postgres,tower,reqwest -- --ignored
+        run: cargo test --workspace --exclude better-auth-wasm --features better-auth/sqlx-sqlite,better-auth/sqlx-postgres,better-auth/tower,better-auth/reqwest -- --ignored
 
   parity:
     name: Parity
