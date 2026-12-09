@@ -30,8 +30,13 @@
 //! Authorization, token, introspection, revocation, UserInfo, logout and
 //! the device grant are not ported yet.
 
+// On wasm32 a callback is a JavaScript function, neither `Send` nor `Sync`,
+// and the server is single-threaded; the plugin seam still takes `Arc`.
+#![cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+
 mod client_jwks;
 mod client_metadata;
+mod client_resource;
 mod extensions;
 mod metadata;
 mod middleware;
@@ -51,6 +56,7 @@ mod zod;
 
 pub use client_jwks::validate_public_client_jwks;
 pub use client_metadata::is_forbidden_cimd_client_metadata_field;
+pub use client_resource::protected_resource_metadata;
 pub use extensions::{ClientAuthenticationMethod, ClientDiscovery, Extension, Extensions, MetadataInput, MetadataKind, extend_oauth_provider};
 pub use metadata::{
 	AuthServerOverrides, auth_server_metadata, metadata_response, oauth_authorization_server_metadata, oauth_provider_auth_server_metadata,
@@ -58,6 +64,8 @@ pub use metadata::{
 };
 pub use oauth::{DEFAULT_OAUTH_SCOPES, OAuthProvider, PLUGIN_ID, adopt_host_plugin};
 pub use register::{ClientMetadataDocument, RegistrationResult, oauth_to_schema, register_client_metadata_document, schema_to_oauth};
+#[doc(hidden)]
+pub use resources::reset_seed_state_for_tests;
 pub use schema::schema;
 pub use types::*;
 pub use utils::verify_oauth_query_params;

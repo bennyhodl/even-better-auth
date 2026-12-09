@@ -56,6 +56,8 @@ const redirects = new Map(
 		"packages/better-auth/src/api/index.ts": "mod/ba-api-index.ts",
 		// The api-key plugin object hides its options; the native port needs them.
 		"packages/api-key/src/index.ts": "mod/api-key-index.ts",
+		// Resetting the seed marks resets the ones Rust keeps too.
+		"packages/oauth-provider/src/resources.ts": "mod/oauth-provider-resources.ts",
 	}).map(([from, to]) => [
 		path.join(upstream, from),
 		path.join(shimDir, to),

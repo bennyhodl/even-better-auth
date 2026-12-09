@@ -391,6 +391,20 @@ async fn the_discovery_documents_describe_the_server() {
 	assert_eq!((status, &openid["issuer"]), (200, &document["issuer"]));
 	let (status, headers, _) = call(&auth, "POST", "/api/auth/.well-known/openid-configuration", &[], None).await;
 	assert_eq!((status, headers.get("allow").unwrap().to_str().unwrap()), (405, "GET, HEAD"));
+
+	// A protected resource on this server names it as its authorization
+	// server, and advertises only resource scopes.
+	let overrides = |v: Value| v.as_object().cloned().unwrap();
+	let resource = oauth::protected_resource_metadata(
+		auth.context(),
+		overrides(json!({ "resource": "https://mcp.example.com/mcp", "scopes_supported": ["mcp:tools"] })),
+		None,
+	)
+	.unwrap();
+	assert_eq!(resource["authorization_servers"], json!(["http://localhost:3000/api/auth"]));
+	assert_eq!(resource["scopes_supported"], json!(["mcp:tools"]));
+	let refused = oauth::protected_resource_metadata(auth.context(), overrides(json!({ "scopes_supported": ["openid"] })), None).unwrap_err();
+	assert_eq!(refused.to_string(), "BetterAuthError: Only the Auth Server should utilize the openid scope");
 }
 
 /// The tables as upstream's migration (kysely on SQLite) creates them for

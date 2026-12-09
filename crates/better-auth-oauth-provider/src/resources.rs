@@ -6,9 +6,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use better_auth::context::AuthContext;
 use better_auth::db::{Record, Where};
+use better_auth::logger::Level;
 use better_auth::{Error, Result};
 use serde_json::json;
 
@@ -24,9 +26,9 @@ pub const JWS_ALGORITHMS: [&str; 5] = ["EdDSA", "ES256", "ES512", "PS256", "RS25
 /// What the provider remembers about resources between requests.
 #[derive(Default)]
 pub struct ResourceState {
-	/// Whether this instance's seed finished (`resourceSeedScope:
-	/// "adapter"`).
-	seeded: Mutex<bool>,
+	/// The seed generation in which this instance's seed finished
+	/// (`resourceSeedScope: "adapter"`).
+	seeded: Mutex<Option<u64>>,
 	/// Rows of the identifiers in `cachedResources`.
 	cache: Mutex<HashMap<String, Record>>,
 }
@@ -41,6 +43,22 @@ fn entry_seeded(key: &str) -> bool {
 
 fn mark_entry_seeded(key: String) {
 	SEEDED_ENTRIES.lock().unwrap().get_or_insert_with(HashSet::new).insert(key);
+}
+
+/// Upstream keeps which seeds finished in module state, which a reset
+/// forgets; an instance's own mark counts in the generation it was set.
+static SEED_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+fn generation() -> u64 {
+	SEED_GENERATION.load(Ordering::Relaxed)
+}
+
+/// `resetSeedStateForTests`: forgets every seed this process finished, so a
+/// test can seed again. Not for production code.
+#[doc(hidden)]
+pub fn reset_seed_state_for_tests() {
+	*SEEDED_ENTRIES.lock().unwrap() = None;
+	SEED_GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
 /// `checkIdentifier`: why `identifier` is not a resource identifier, by
@@ -202,11 +220,12 @@ pub async fn seed_resources_once(auth: &AuthContext, provider: &OAuthProvider) -
 		return seed_resources(auth, provider, |input| entry_seeded(&key(input)), |input| mark_entry_seeded(key(input))).await;
 	}
 	let state = provider.resource_state();
-	if *state.seeded.lock().unwrap() {
+	let finished = || *state.seeded.lock().unwrap() == Some(generation());
+	if finished() {
 		return Ok(());
 	}
-	seed_resources(auth, provider, |_| *state.seeded.lock().unwrap(), |_| {}).await?;
-	*state.seeded.lock().unwrap() = true;
+	seed_resources(auth, provider, |_| finished(), |_| {}).await?;
+	*state.seeded.lock().unwrap() = Some(generation());
 	Ok(())
 }
 
@@ -223,7 +242,11 @@ pub fn log_startup_seed_failure(auth: &AuthContext, error: &Error) {
 		auth.logger.debug("oauth-provider: oauthResource table not yet created; deferring resource seed to first access.");
 		return;
 	}
-	auth.logger.error_with("oauth-provider: could not seed `resources` at startup; retrying on first resource access.", error);
+	let detail = match error {
+		Error::Internal { name, message, .. } => json!({ "name": name, "message": message }),
+		Error::Api(e) => json!({ "name": "APIError", "message": e.message(), "status": e.status.to_json(), "body": e.body }),
+	};
+	auth.logger.log(Level::Error, "oauth-provider: could not seed `resources` at startup; retrying on first resource access.", vec![detail]);
 }
 
 /// `resolveEnforcePerClientResources`: on unless set off.

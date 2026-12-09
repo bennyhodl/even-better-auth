@@ -1404,6 +1404,11 @@ fn helper_call(name: &str, a: &[Value]) -> Result<Value> {
 				serde_json::from_value(a.first().cloned().unwrap_or(Value::Null)).map_err(|e| Error::internal(e.to_string()))?;
 			json!(better_auth::plugins::endpoint_conflicts(&routes))
 		}
+		// oauth-provider/resources
+		"oauthProvider.resetSeedStateForTests" => {
+			better_auth_oauth_provider::reset_seed_state_for_tests();
+			Value::Null
+		}
 		// core/env/logger
 		"shouldPublishLog" => json!(better_auth::logger::should_publish(&s0(), &arg_str(a, 1).unwrap_or_default())),
 		// core/db/database-index
