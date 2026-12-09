@@ -756,6 +756,16 @@ fn output_json(out: Output) -> Value {
 	}
 }
 
+/// Runs the host's plugin objects that a plugin crate ports, natively:
+/// nothing of their JavaScript side runs.
+fn adopt_plugin_crates(options: &mut Options) {
+	for p in &mut options.plugins {
+		if p.id == better_auth_oauth_provider::PLUGIN_ID {
+			better_auth_oauth_provider::adopt_host_plugin(p);
+		}
+	}
+}
+
 #[wasm_bindgen]
 impl Auth {
 	/// Builds the server from the JS options (functions replaced by
@@ -774,13 +784,14 @@ impl Auth {
 		let raw: Value = serde_json::from_str(&options_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
 		// `$hostProviders`: providers JS supplied (see `JsProvider`);
 		// `$contextOverrides`: context fields JS plugins' `init` replaced.
-		let (options, host_providers, overrides): (Options, Vec<HostProviderSpec>, ContextOverrides) =
+		let (mut options, host_providers, overrides): (Options, Vec<HostProviderSpec>, ContextOverrides) =
 			better_auth::callback::with_resolver(resolver(invoke), || -> std::result::Result<_, serde_json::Error> {
 				let hosts = raw.get("$hostProviders").cloned().map(serde_json::from_value).transpose()?.unwrap_or_default();
 				let overrides = raw.get("$contextOverrides").cloned().map(serde_json::from_value).transpose()?.unwrap_or_default();
 				Ok((serde_json::from_value::<Options>(raw)?, hosts, overrides))
 			})
 			.map_err(|e| JsValue::from_str(&format!("invalid options: {e}")))?;
+		adopt_plugin_crates(&mut options);
 		let schema_check = get("schemaCheck").ok();
 		let js_adapter = JsAdapter { call: adapter_fn, txn: txn_fn, id: adapter_id, handle: None, schema_check };
 		let adapter: Arc<dyn Adapter> = Arc::new(js_adapter.clone());

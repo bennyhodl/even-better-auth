@@ -212,6 +212,17 @@ export default {
 					root: path.join(upstream, "packages/api-key"),
 				},
 			},
+			{
+				// The native port of `@better-auth/oauth-provider`. Not part of the
+				// gate yet: authorize, token and the other grant endpoints are still
+				// to come.
+				...shared,
+				extends: path.join(upstream, "packages/oauth-provider/vitest.config.ts"),
+				test: {
+					name: "oauth-provider",
+					root: path.join(upstream, "packages/oauth-provider"),
+				},
+			},
 			// Scratch tests for debugging the bridge; not part of the gate. The
 			// directory is gitignored, and vitest refuses a root that is missing.
 			...(existsSync(probeDir)

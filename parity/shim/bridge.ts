@@ -109,7 +109,8 @@ function toHeaders(pairs: [string, string][] | undefined): Headers {
 
 /**
  * Rust passes tagged values to callbacks: `{$request}` becomes a Request,
- * `{$ctx}` an endpoint-context-like object; dates are revived.
+ * `{$ctx}` an endpoint-context-like object, `{$headers}` a Headers and
+ * `{$url}` a URL; dates are revived.
  */
 /**
  * Runs `tokenEndpointAuth.customizeRequest` on Rust's `$tokenRequest`: a live
@@ -158,6 +159,8 @@ export function fromRust(value: unknown, makeContext?: ContextFactory): any {
 	if (value && typeof value === "object") {
 		const o = value as Record<string, any>;
 		if ("$undefined" in o) return undefined;
+		if ("$headers" in o) return toHeaders(o.$headers);
+		if ("$url" in o) return new URL(o.$url);
 		if ("$ref" in o && refs.has(o.$ref)) return refs.get(o.$ref);
 		if ("$request" in o) {
 			const r = o.$request;
@@ -347,6 +350,8 @@ function encodeOptions(options: Record<string, unknown>, registry: Registry, mak
 			: undefined;
 	const walk = (v: unknown, key: string): unknown => {
 		if (typeof v === "function") return register(v as (...a: any[]) => any);
+		// A Set stays live on the host: Rust asks it through its `has`.
+		if (v instanceof Set) return register((x: unknown) => v.has(x));
 		if (isStandardSchema(v)) return validator(v);
 		if (v instanceof Date) return v.toISOString();
 		if (Array.isArray(v)) return v.map((x) => walk(x, key));
