@@ -9,10 +9,10 @@ use crate::OAuthProvider;
 use crate::claims::pick_claims;
 use crate::extensions::{ClaimTarget, UserInfoClaimInput, collect_extension_claims, has_user_info_claim_extension};
 use crate::introspect::require_active_access_token;
-use crate::resource_challenge::dpop_challenge;
 use crate::standard_claims::{STANDARD_CLAIMS, resolve};
 use crate::token::endpoint_url;
 use crate::utils::{get_client, oauth_error, resolve_subject_identifier};
+use better_auth::oauth2::challenge::dpop_challenge;
 
 /// `userNormalClaims`: `sub`, and each standard claim whose scope was
 /// granted or that `claims.userinfo` named.

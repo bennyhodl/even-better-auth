@@ -1,14 +1,30 @@
 //! The `WWW-Authenticate` challenges a resource server answers a failed
-//! access token request with, `resource-challenge.ts` upstream: RFC 6750
-//! with the RFC 9728 `resource_metadata` pointer, `insufficient_scope`
-//! for a step-up, and RFC 9449's `DPoP` challenge.
+//! access token request with, `resource-challenge.ts` of
+//! `@better-auth/oauth-provider` upstream: RFC 6750 with the RFC 9728
+//! `resource_metadata` pointer, `insufficient_scope` for a step-up, and RFC
+//! 9449's `DPoP` challenge.
+//!
+//! It lives beside [`verify`](super::verify) rather than in the provider
+//! crate: a resource server that only checks tokens answers with these
+//! challenges, and has no provider to depend on.
 
-use better_auth::oauth2::dpop::{self, SIGNING_ALGORITHMS as DPOP_SIGNING_ALGORITHMS, Scheme};
-use better_auth::oauth2::verify::is_insufficient_scope_error;
-use better_auth::{ApiError, Error, Result};
+use http::HeaderMap;
 use serde_json::{Map, Value, json};
 
-use crate::utils::challenge_headers;
+use super::dpop::{self, SIGNING_ALGORITHMS as DPOP_SIGNING_ALGORITHMS, Scheme};
+use super::verify::is_insufficient_scope_error;
+use crate::error::{ApiError, Error, Result};
+
+/// `challengeHeaders`: `WWW-Authenticate`, exposed to cross-origin callers,
+/// since a browser hides it from them otherwise.
+pub fn challenge_headers(challenge: &str) -> HeaderMap {
+	let mut headers = HeaderMap::new();
+	if let Ok(value) = challenge.parse() {
+		headers.insert("www-authenticate", value);
+	}
+	headers.insert("access-control-expose-headers", "WWW-Authenticate".parse().unwrap());
+	headers
+}
 
 fn type_error(message: impl Into<String>) -> Error {
 	Error::Internal { name: "TypeError".into(), message: message.into(), cause: None }

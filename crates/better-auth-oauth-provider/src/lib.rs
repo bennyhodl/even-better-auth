@@ -63,7 +63,6 @@ mod oauth_consent;
 mod oauth_endpoint;
 mod oauth_resource;
 mod register;
-mod resource_challenge;
 mod resources;
 mod revoke;
 mod schema;
@@ -76,6 +75,7 @@ mod userinfo;
 mod utils;
 mod zod;
 
+pub use better_auth::oauth2::challenge::{ChallengeOptions, create_resource_server_challenge};
 pub use client_assertion::{AssertionClaims, consume_client_assertion};
 pub use client_jwks::validate_public_client_jwks;
 pub use client_metadata::is_forbidden_cimd_client_metadata_field;
@@ -91,7 +91,6 @@ pub use metadata::{
 };
 pub use oauth::{DEFAULT_OAUTH_SCOPES, OAuthProvider, PLUGIN_ID, adopt_host_plugin};
 pub use register::{ClientMetadataDocument, RegistrationResult, oauth_to_schema, register_client_metadata_document, schema_to_oauth};
-pub use resource_challenge::{ChallengeOptions, create_resource_server_challenge};
 #[doc(hidden)]
 pub use resources::reset_seed_state_for_tests;
 pub use schema::schema;

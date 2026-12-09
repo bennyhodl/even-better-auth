@@ -449,7 +449,7 @@ pub async fn verify_client_assertion(
 	let endpoint_audience = check.expected_audience.map(String::from).unwrap_or_else(|| auth_endpoint_url(&ctx.auth, "/oauth2/token"));
 	let mut audiences = vec![endpoint_audience];
 	if !check.endpoint_audience_only {
-		let issuer = crate::authorize::issuer(ctx, provider);
+		let issuer = crate::authorize::issuer(&ctx.auth, provider);
 		if !audiences.contains(&issuer) {
 			audiences.push(issuer);
 		}
