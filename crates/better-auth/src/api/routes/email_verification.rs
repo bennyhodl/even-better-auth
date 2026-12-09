@@ -19,13 +19,25 @@ pub fn endpoints() -> Vec<Endpoint> {
 		Endpoint {
 			operation_id: Some("sendVerificationEmail"),
 			clone_request: true,
-			body: Some(|| v::object(vec![("email", v::email()), ("callbackURL", v::optional(v::string()))])),
+			body: Some(|| {
+				v::object(vec![
+					("email", v::describe(v::email(), "The email to send the verification email to")),
+					("callbackURL", v::optional(v::describe(v::string(), "The URL to use for email verification callback"))),
+				])
+			}),
+			openapi: Some(|| crate::api::openapi::metadata("core", "sendVerificationEmail")),
 			..Endpoint::new("sendVerificationEmail", "/send-verification-email", &["POST"], |ctx| boxed(send_verification_email(ctx)))
 		},
 		Endpoint {
 			operation_id: Some("verifyEmail"),
-			query: Some(|| v::object(vec![("token", v::string()), ("callbackURL", v::optional(v::string()))])),
+			query: Some(|| {
+				v::object(vec![
+					("token", v::describe(v::string(), "The token to verify the email")),
+					("callbackURL", v::optional(v::describe(v::string(), "The URL to redirect to after email verification"))),
+				])
+			}),
 			middleware: &[callback_origin_check],
+			openapi: Some(|| crate::api::openapi::metadata("core", "verifyEmail")),
 			..Endpoint::new("verifyEmail", "/verify-email", &["GET"], |ctx| boxed(verify_email(ctx)))
 		},
 	]

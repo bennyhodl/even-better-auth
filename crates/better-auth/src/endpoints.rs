@@ -76,7 +76,8 @@ impl<'a, A: Auth, T: DeserializeOwned + 'a> Call<'a, A, T> {
 	/// The request this call serves, for callbacks and origin checks that
 	/// read it.
 	pub fn request(mut self, request: &HttpRequest) -> Self {
-		self.input.request = Some(RequestInfo { url: request.url.clone(), method: request.method.clone(), headers: request.headers.clone() });
+		self.input.request =
+			Some(RequestInfo { url: request.url.clone(), method: request.method.clone(), headers: request.headers.clone(), body: None });
 		self
 	}
 

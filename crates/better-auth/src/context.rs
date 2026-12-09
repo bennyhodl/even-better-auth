@@ -114,7 +114,7 @@ pub struct AuthContext {
 	pub internal: InternalAdapter,
 	/// The application's hooks.
 	pub hooks: Arc<dyn crate::hooks::RawHooks>,
-	pub social_providers: Vec<Arc<dyn Provider>>,
+	pub social_providers: crate::social::Providers,
 	pub plugins: Vec<Arc<dyn crate::plugins::Plugin>>,
 	pub http: crate::http_client::SharedHttp,
 	pub skip_csrf_check: bool,
@@ -272,7 +272,7 @@ impl AuthContext {
 		let schema = Arc::new(Schema::from_options(&options));
 		let ids = IdGenerator::new(&options);
 		let secondary = options.secondary_storage.as_ref().map(SecondaryStorage::new);
-		let social_providers = crate::social::build_providers(&options, &http, &logger).await?;
+		let social_providers = crate::social::Providers::new(crate::social::build_providers(&options, &http, &logger).await?);
 		let options = Arc::new(options);
 
 		let cache_max_age = options.session.cookie_cache.max_age.filter(|v| *v != 0).unwrap_or(60 * 5);
@@ -385,7 +385,7 @@ impl AuthContext {
 
 	/// The provider with `id`.
 	pub fn provider(&self, id: &str) -> Option<Arc<dyn Provider>> {
-		self.social_providers.iter().find(|p| p.id() == id).cloned()
+		self.social_providers.get(id)
 	}
 
 	/// `isTrustedOrigin`.

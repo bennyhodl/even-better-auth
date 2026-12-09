@@ -82,7 +82,7 @@ impl Provider for Tiktok {
 	fn can_refresh(&self) -> bool {
 		true
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<Tokens> {
+	async fn refresh_access_token(&self, refresh_token: &str, _ctx: &Value) -> Result<Tokens> {
 		if let Some(f) = &self.0.options.refresh_access_token {
 			return Ok(Tokens::from_json(&f.call(vec![json!(refresh_token)]).await?));
 		}

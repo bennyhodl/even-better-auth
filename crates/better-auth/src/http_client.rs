@@ -47,22 +47,30 @@ pub struct FetchRequest {
 	/// `createRemoteJWKSet`), not better-fetch. Only a JavaScript host can
 	/// tell the two apart.
 	pub plain_fetch: bool,
+	/// Answer an HTTP redirect with [`FetchResult::Redirect`] instead of
+	/// following or refusing it, for a caller that decides hop by hop
+	/// (`redirect: "manual"`).
+	pub manual_redirects: bool,
+	/// Give up after this many milliseconds (an `AbortSignal.timeout`).
+	pub timeout_ms: Option<u64>,
 }
 
 impl FetchRequest {
 	pub fn get(url: impl Into<String>) -> Self {
-		FetchRequest { method: "GET".into(), url: url.into(), query: vec![], headers: vec![], body: None, refuse_redirects: true, plain_fetch: false }
-	}
-	pub fn post(url: impl Into<String>, body: Body) -> Self {
 		FetchRequest {
-			method: "POST".into(),
+			method: "GET".into(),
 			url: url.into(),
 			query: vec![],
 			headers: vec![],
-			body: Some(body),
+			body: None,
 			refuse_redirects: true,
 			plain_fetch: false,
+			manual_redirects: false,
+			timeout_ms: None,
 		}
+	}
+	pub fn post(url: impl Into<String>, body: Body) -> Self {
+		FetchRequest { method: "POST".into(), body: Some(body), ..FetchRequest::get(url) }
 	}
 	pub fn header(mut self, k: &str, v: impl Into<String>) -> Self {
 		let k = k.to_lowercase();
@@ -100,20 +108,32 @@ impl FetchRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub enum FetchResult {
 	Data(Value),
-	Error { status: u16, status_text: String, body: Value },
+	Error {
+		status: u16,
+		status_text: String,
+		body: Value,
+	},
+	/// A redirect the request asked to see
+	/// ([`FetchRequest::manual_redirects`]), with its `Location`.
+	Redirect {
+		status: u16,
+		location: Option<String>,
+	},
 }
 
 impl FetchResult {
 	pub fn data(self) -> Option<Value> {
 		match self {
 			FetchResult::Data(v) => Some(v),
-			FetchResult::Error { .. } => None,
+			FetchResult::Error { .. } | FetchResult::Redirect { .. } => None,
 		}
 	}
 	/// The error as better-fetch builds it: `{ status, statusText, ...body }`.
 	pub fn error_json(&self) -> Option<Value> {
 		match self {
 			FetchResult::Data(_) => None,
+			// better-fetch reports an unfollowed redirect as an error response.
+			FetchResult::Redirect { status, .. } => Some(json!({ "status": status, "statusText": "" })),
 			FetchResult::Error { status, status_text, body } => {
 				let mut e = json!({ "status": status, "statusText": status_text });
 				if let Value::Object(m) = body {
@@ -184,7 +204,7 @@ impl Default for ReqwestClient {
 #[async_trait::async_trait]
 impl HttpClient for ReqwestClient {
 	async fn fetch(&self, req: FetchRequest) -> Result<FetchResult> {
-		let client = if req.refuse_redirects { &self.refusing } else { &self.following };
+		let client = if req.refuse_redirects || req.manual_redirects { &self.refusing } else { &self.following };
 		let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|e| Error::internal(e.to_string()))?;
 		let url = req.full_url();
 		let mut builder = client.request(method, &url);
@@ -205,8 +225,15 @@ impl HttpClient for ReqwestClient {
 			}
 			Some(Body::Text(t)) => builder.body(t),
 		};
+		if let Some(ms) = req.timeout_ms {
+			builder = builder.timeout(std::time::Duration::from_millis(ms));
+		}
 		let response = builder.send().await.map_err(|e| Error::internal(e.to_string()))?;
 		let status = response.status();
+		if req.manual_redirects && status.is_redirection() {
+			let location = response.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).map(String::from);
+			return Ok(FetchResult::Redirect { status: status.as_u16(), location });
+		}
 		if req.refuse_redirects && status.is_redirection() {
 			return Err(redirect_refused(&req.url));
 		}

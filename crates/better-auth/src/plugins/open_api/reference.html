@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Scalar API Reference</title>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1" />
+  </head>
+  <body>
+    <script
+      id="api-reference"
+      type="application/json">
+    {{schema}}
+    </script>
+	 <script {{nonce}}>
+      var configuration = {
+	  	favicon: "data:image/svg+xml;utf8,{{favicon}}",
+	   	theme: "{{theme}}",
+        metaData: {
+			title: "Better Auth API",
+			description: "API Reference for your Better Auth Instance",
+		}
+      }
+
+      document.getElementById('api-reference').dataset.configuration =
+        JSON.stringify(configuration)
+    </script>
+	  <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference" {{nonce}}></script>
+  </body>
+</html>

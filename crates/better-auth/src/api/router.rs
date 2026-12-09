@@ -205,7 +205,12 @@ async fn route(auth: &Arc<AuthContext>, req: HttpRequest) -> Result<RawResponse>
 		}
 	}
 
-	let request = RequestInfo { url: req.url.clone(), method: req.method.clone(), headers: req.headers.clone() };
+	let request = RequestInfo {
+		url: req.url.clone(),
+		method: req.method.clone(),
+		headers: req.headers.clone(),
+		body: endpoint.clone_request.then(|| Arc::new(req.body.clone())),
+	};
 	let run = async {
 		let body = if endpoint.disable_body { None } else { parse_body(&req, &endpoint, &["application/json"])? };
 		let input = Input {

@@ -113,6 +113,7 @@ async fn server(url: &str) -> BetterAuth<App> {
 			member: mapping(Some("members"), &["userId", "organizationId", "createdAt"]),
 			invitation: mapping(Some("invitations"), &["inviterId", "organizationId", "expiresAt", "createdAt"]),
 			session: mapping(None, &["activeOrganizationId"]),
+			..Default::default()
 		},
 		..Default::default()
 	};

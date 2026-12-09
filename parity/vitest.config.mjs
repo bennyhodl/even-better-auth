@@ -27,6 +27,7 @@ const redirects = new Map(
 		"packages/core/src/utils/email.ts": "mod/core-utils-email.ts",
 		"packages/better-auth/src/utils/url.ts": "mod/ba-utils-url.ts",
 		"packages/better-auth/src/utils/wildcard.ts": "mod/ba-wildcard.ts",
+		"packages/better-auth/src/plugins/access/access.ts": "mod/ba-plugins-access.ts",
 		"packages/better-auth/src/auth/trusted-origins.ts": "mod/ba-trusted-origins.ts",
 		"packages/better-auth/src/crypto/password.ts": "mod/ba-crypto-password.ts",
 		"packages/better-auth/src/crypto/index.ts": "mod/ba-crypto-index.ts",
@@ -200,7 +201,7 @@ export default {
 				test: {
 					name: "plugins",
 					root: path.join(upstream, "packages/better-auth"),
-					include: ["src/plugins/{multi-session,email-otp,organization,jwt}/**/*.test.ts"],
+					include: ["src/plugins/{multi-session,email-otp,organization,jwt,open-api,access,generic-oauth,device-authorization}/**/*.test.ts"],
 				},
 			},
 			{
