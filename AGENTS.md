@@ -42,8 +42,8 @@ Two suites check the port, and both must stay green.
 **Native tests:**
 
 ```sh
-cargo test -p better-auth --features sqlx-sqlite,sqlx-postgres,tower,reqwest
-POSTGRES_URL=postgres://... cargo test -p better-auth --features sqlx-sqlite,sqlx-postgres,tower,reqwest -- --ignored
+cargo test --workspace --exclude better-auth-wasm --features better-auth/sqlx-sqlite,better-auth/sqlx-postgres,better-auth/tower,better-auth/reqwest
+POSTGRES_URL=postgres://... cargo test --workspace --exclude better-auth-wasm --features better-auth/sqlx-sqlite,better-auth/sqlx-postgres,better-auth/tower,better-auth/reqwest -- --ignored
 cargo fmt --all --check
 cargo clippy --workspace --exclude better-auth-wasm --all-targets --features better-auth/sqlx-sqlite,better-auth/sqlx-postgres,better-auth/tower,better-auth/reqwest -- -D warnings
 cargo clippy -p better-auth-wasm --target wasm32-unknown-unknown
