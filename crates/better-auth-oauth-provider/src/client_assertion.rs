@@ -18,8 +18,9 @@ use serde_json::{Map, Value, json};
 
 use crate::OAuthProvider;
 use crate::client_jwks::validate_public_client_jwks;
-use crate::extensions::{ClientDiscovery, MetadataResource};
+use crate::extensions::{ClientDiscovery, MetadataRequest, MetadataResource};
 use crate::schema::CLIENT_ASSERTION;
+use crate::transient::{is_transient_abort, is_transient_http_status, is_transient_network_error};
 use crate::utils::{auth_endpoint_url, challenge_headers, get_client, now_seconds, oauth_error};
 
 const JWKS_CACHE_TTL_MS: i64 = 5 * 60 * 1000;
@@ -30,20 +31,6 @@ const MAX_JWKS_STALE_IF_ERROR_SECONDS: f64 = 24.0 * 60.0 * 60.0;
 const JWKS_STALE_REFETCH_INTERVAL_MS: i64 = 60_000;
 /// RFC 7519 §4.1.4 leeway: "usually no more than a few minutes".
 const MAX_ASSERTION_CLOCK_TOLERANCE_SECONDS: i64 = 60;
-const TRANSIENT_NETWORK_ERROR_CODES: [&str; 11] = [
-	"EAI_AGAIN",
-	"ECONNRESET",
-	"ECONNREFUSED",
-	"ETIMEDOUT",
-	"EHOSTUNREACH",
-	"ENETUNREACH",
-	"EPIPE",
-	"UND_ERR_CONNECT_TIMEOUT",
-	"UND_ERR_HEADERS_TIMEOUT",
-	"UND_ERR_BODY_TIMEOUT",
-	"UND_ERR_SOCKET",
-];
-
 /// A key set fetched from a `jwks_uri`.
 struct CachedSet {
 	jwks: Value,
@@ -109,17 +96,18 @@ enum FetchFailure {
 	Terminal,
 }
 
+/// `classifyJwksTransportError`: a timeout after the request reached the
+/// host, or a connection error that may clear.
 fn is_transient_error(e: &Error) -> bool {
-	let Error::Internal { cause, .. } = e else { return false };
-	let codes = |v: &Value| v.get("code").and_then(Value::as_str).is_some_and(|c| TRANSIENT_NETWORK_ERROR_CODES.contains(&c));
-	cause.as_deref().is_some_and(codes)
+	is_transient_abort(e) || is_transient_network_error(e)
 }
 
 /// `fetchJwksFromUri`: the key set at `uri`, through the discovery's
 /// transport or the server's, as a public key set.
 async fn fetch_jwks(ctx: &Ctx, discovery: Option<&dyn ClientDiscovery>, uri: &str) -> std::result::Result<Option<Value>, FetchFailure> {
 	let response = match discovery {
-		Some(discovery) => match discovery.fetch_metadata_resource(uri).await {
+		Some(discovery) => match discovery.fetch_metadata_resource(&MetadataRequest::json(uri, JWKS_FETCH_TIMEOUT_MS, MAX_JWKS_RESPONSE_BYTES)).await
+		{
 			Ok(response) => response,
 			Err(e) if is_transient_error(&e) => return Err(FetchFailure::Transient(format!("JWKS fetch failed: {e}"))),
 			Err(_) => return Err(FetchFailure::Terminal),
@@ -148,7 +136,7 @@ async fn fetch_jwks(ctx: &Ctx, discovery: Option<&dyn ClientDiscovery>, uri: &st
 	if response.redirected {
 		return Err(FetchFailure::Terminal);
 	}
-	if matches!(response.status, 500 | 502 | 503 | 504) {
+	if is_transient_http_status(response.status) {
 		return Err(FetchFailure::Transient(format!("JWKS fetch returned {}", response.status)));
 	}
 	if response.status != 200 {

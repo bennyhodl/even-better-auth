@@ -237,21 +237,25 @@ fn is_reverse_domain_scheme(scheme: &str) -> bool {
 const NON_PRIVATE_USE_SCHEMES: [&str; 13] =
 	["http", "https", "ws", "wss", "file", "ftp", "mailto", "javascript", "data", "vbscript", "blob", "about", "view-source"];
 
+/// `isReverseDomainPrivateUseRedirectUri`: RFC 8252 §7.1's
+/// authority-free form, `com.example.app:/callback`.
+pub fn is_reverse_domain_private_use_redirect_uri(url: &url::Url) -> bool {
+	let scheme = url.scheme();
+	let scheme_specific = &url.as_str()[scheme.len() + 1..];
+	scheme != "http"
+		&& scheme != "https"
+		&& host_of(url).is_empty()
+		&& scheme_specific.starts_with('/')
+		&& !scheme_specific.starts_with("//")
+		&& is_reverse_domain_scheme(scheme)
+}
+
 /// `isNativePrivateUseRedirectUri`: RFC 8252's reverse-domain form, or a
 /// custom scheme with a host and a path (`cursor://host/callback`), which
 /// native MCP clients register.
-fn is_native_private_use_redirect_uri(url: &url::Url) -> bool {
-	let scheme = url.scheme();
-	let host = host_of(url);
-	let scheme_specific = &url.as_str()[scheme.len() + 1..];
-	let reverse_domain = scheme != "http"
-		&& scheme != "https"
-		&& host.is_empty()
-		&& scheme_specific.starts_with('/')
-		&& !scheme_specific.starts_with("//")
-		&& is_reverse_domain_scheme(scheme);
-	let host_bearing = !NON_PRIVATE_USE_SCHEMES.contains(&scheme) && !host.is_empty() && url.path().starts_with('/');
-	reverse_domain || host_bearing
+pub fn is_native_private_use_redirect_uri(url: &url::Url) -> bool {
+	let host_bearing = !NON_PRIVATE_USE_SCHEMES.contains(&url.scheme()) && !host_of(url).is_empty() && url.path().starts_with('/');
+	is_reverse_domain_private_use_redirect_uri(url) || host_bearing
 }
 
 /// `validateClientRedirectUri`: a redirect URI as `application_type`
