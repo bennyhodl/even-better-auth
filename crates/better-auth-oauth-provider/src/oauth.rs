@@ -358,10 +358,36 @@ fn verify_oauth_query(ctx: &mut Ctx) -> better_auth::runtime::BoxFuture<'_, Hook
 		for name in ["sig", "exp", ISSUED_AT_PARAM, POST_LOGIN_CLEARED_PARAM] {
 			params.delete(name);
 		}
-		OAuthRequestState { query: Some(params.to_query()), signed_query_issued_at: signed_query_issued_at(&query), post_login_cleared_for_session }
-			.set(ctx);
+		let issued_at = signed_query_issued_at(&query);
+		let query = params.to_query();
+		// A social or SSO sign-in leaves for the provider: the query rides the
+		// OAuth state, where the client cannot reach it, and resumes on the
+		// callback.
+		if ctx.path == "/sign-in/social" || ctx.path == "/sign-in/sso" {
+			let mut server_context = serde_json::Map::new();
+			server_context.insert("query".into(), json!(query));
+			if let Some(issued_at) = issued_at {
+				server_context.insert(SIGNED_QUERY_ISSUED_AT_MS.into(), json!(issued_at));
+			}
+			better_auth::api::oauth::add_oauth_server_context(ctx, server_context);
+		}
+		OAuthRequestState { query: Some(query), signed_query_issued_at: issued_at, post_login_cleared_for_session }.set(ctx);
 		Ok(None)
 	})
+}
+
+/// The server context key of the signed query's issue time, ms.
+const SIGNED_QUERY_ISSUED_AT_MS: &str = "signedQueryIssuedAtMs";
+
+/// An issue time as the state stored it: a positive number of ms, given as
+/// a number or text.
+fn issued_at_ms(value: &Value) -> Option<i64> {
+	let ms = match value {
+		Value::Number(n) => n.as_f64(),
+		Value::String(s) => s.trim().parse::<f64>().ok(),
+		_ => None,
+	}?;
+	(ms.is_finite() && ms > 0.0).then_some(ms as i64)
 }
 
 /// The session token a response sets: the user just signed in.
@@ -382,11 +408,17 @@ fn session_cookie_set(ctx: &Ctx) -> Option<String> {
 fn resume_after_login(ctx: &mut Ctx) -> better_auth::runtime::BoxFuture<'_, HookResult> {
 	boxed(async move {
 		let Some(token) = session_cookie_set(ctx).filter(|t| !t.is_empty()) else { return Ok(None) };
+		// The query this request carried, or the one a social sign-in's state
+		// brought back through the provider.
 		let state = OAuthRequestState::get(ctx).unwrap_or_default();
-		let Some(query) = state.query.clone().filter(|q| !q.is_empty()) else { return Ok(None) };
+		let server_context = better_auth::api::oauth::oauth_server_context(ctx);
+		let carried = server_context.and_then(|c| c.get("query")).and_then(Value::as_str).map(String::from);
+		let carried_issued_at = server_context.and_then(|c| c.get(SIGNED_QUERY_ISSUED_AT_MS)).and_then(issued_at_ms);
+		let Some(query) = state.query.clone().or(carried).filter(|q| !q.is_empty()) else { return Ok(None) };
+		let signed_query_issued_at = state.signed_query_issued_at.or(carried_issued_at);
 		let scope = ctx.scope().clone();
 		let Some(session) = ctx.internal().find_session(&scope, &token).await? else { return Ok(None) };
-		let fresh = crate::utils::is_session_fresh_for_signed_query(session.session.get("createdAt"), state.signed_query_issued_at);
+		let fresh = crate::utils::is_session_fresh_for_signed_query(session.session.get("createdAt"), signed_query_issued_at);
 		ctx.session = Some(session);
 		let fetch_mode = ctx.request_header("sec-fetch-mode").map(str::to_lowercase);
 		let accept = ctx.request_header("accept").unwrap_or_default().to_lowercase();

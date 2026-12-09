@@ -37,10 +37,60 @@ fn strings(values: &[&str]) -> Option<Vec<String>> {
 	Some(values.iter().map(|v| v.to_string()).collect())
 }
 
+/// An identity provider users sign in with: discovery, a token endpoint
+/// that trades the code `good-code`, and user info for its token.
+struct Idp;
+
+#[async_trait::async_trait]
+impl HttpClient for Idp {
+	async fn fetch(&self, req: FetchRequest) -> better_auth::Result<FetchResult> {
+		Ok(match (req.method.as_str(), req.url.strip_prefix(IDP).unwrap_or_default()) {
+			("GET", "/.well-known/openid-configuration") => FetchResult::Data(json!({
+				"issuer": IDP,
+				"authorization_endpoint": format!("{IDP}/authorize"),
+				"token_endpoint": format!("{IDP}/token"),
+				"userinfo_endpoint": format!("{IDP}/userinfo"),
+				"id_token_signing_alg_values_supported": ["RS256"],
+			})),
+			("POST", "/token") if req.body.as_ref().and_then(|b| b.get("code")) == Some("good-code") => {
+				FetchResult::Data(json!({ "access_token": "idp-access-token", "token_type": "Bearer", "expires_in": 3600 }))
+			}
+			("GET", "/userinfo") => {
+				FetchResult::Data(json!({ "sub": "idp-user-1", "email": "grace@example.com", "name": "Grace Hopper", "email_verified": true }))
+			}
+			other => panic!("unexpected request {other:?}"),
+		})
+	}
+}
+
+const IDP: &str = "https://idp.example";
+
 /// The consumer's configuration: the JWT plugin, and the provider with
 /// open registration, the application type inferred, and its MCP resource
 /// so access tokens are JWTs for it.
 async fn server() -> BetterAuth<App> {
+	server_with(|builder| builder).await
+}
+
+/// [`server`] whose users also sign in with [`Idp`].
+async fn server_with_social_sign_in() -> BetterAuth<App> {
+	server_with(|builder| {
+		let idp = better_auth::plugins::generic_oauth::Options {
+			config: vec![better_auth::plugins::generic_oauth::Config {
+				provider_id: "idp".into(),
+				discovery_url: Some(format!("{IDP}/.well-known/openid-configuration")),
+				client_id: "client-1".into(),
+				client_secret: Some("secret-1".into()),
+				scopes: Some(vec!["email".into()]),
+				..Default::default()
+			}],
+		};
+		builder.http(Idp).plugin(idp)
+	})
+	.await
+}
+
+async fn server_with(extend: impl FnOnce(better_auth::Builder<App>) -> better_auth::Builder<App>) -> BetterAuth<App> {
 	let options = Options {
 		base_url: Some(BaseUrl::Static(BASE.into())),
 		secret: Some("a-test-secret-that-is-long-enough-for-better-auth".into()),
@@ -60,13 +110,8 @@ async fn server() -> BetterAuth<App> {
 		..Default::default()
 	};
 	let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-	let auth = BetterAuth::builder(options, App)
-		.database(pool)
-		.plugin(better_auth::plugins::jwt::Options::default())
-		.plugin(provider)
-		.build()
-		.await
-		.unwrap();
+	let builder = BetterAuth::builder(options, App).database(pool).plugin(better_auth::plugins::jwt::Options::default()).plugin(provider);
+	let auth = extend(builder).build().await.unwrap();
 	auth.migrate().await.unwrap();
 	auth
 }
@@ -466,4 +511,85 @@ async fn end_session_with_an_id_token_hint_logs_the_user_out_and_ends_their_toke
 	assert_eq!(session.body, Value::Null);
 	let user_info = request(&auth, "GET", "/oauth2/userinfo", &[("authorization", &format!("Bearer {access_token}"))], None).await;
 	assert_eq!(user_info.status, 401, "{}", user_info.body);
+}
+
+/// An authorization that sends the user to log in, who signs in with a
+/// social provider: once the provider calls back, the authorization
+/// resumes and the client gets its code.
+#[tokio::test]
+async fn an_authorization_resumes_after_a_social_sign_in() {
+	let auth = server_with_social_sign_in().await;
+	// A first-party native client its owner lets skip consent, so the
+	// resumed authorization ends in a code.
+	let owner = sign_up(&auth).await;
+	let created = request(
+		&auth,
+		"POST",
+		"/oauth2/create-client",
+		&[("cookie", &owner)],
+		json_body(
+			json!({ "client_name": "CLI", "redirect_uris": [REGISTERED_CALLBACK], "token_endpoint_auth_method": "none", "application_type": "native" }),
+		),
+	)
+	.await;
+	assert_eq!(created.status, 201, "{}", created.body);
+	let client_id = created.body["client_id"].as_str().unwrap().to_string();
+	let mut headers = HeaderMap::new();
+	headers.insert("cookie", owner.parse().unwrap());
+	let update = json!({ "client_id": client_id, "update": { "skip_consent": true } });
+	let updated = auth
+		.call("adminUpdateOAuthClient", better_auth::api::Input { body: Some(update), headers: Some(headers), ..Default::default() })
+		.await
+		.unwrap();
+	assert!(updated.result.is_ok(), "{:?}", updated.result.err());
+
+	let verifier = "a-pkce-code-verifier-that-is-long-enough-for-s256-0123456789";
+	let authorized = authorize(&auth, &client_id, "", verifier, "state-3").await;
+	assert_eq!(authorized.status, 302, "{}", authorized.body);
+	let login = authorized.location();
+	assert!(login.starts_with("/web/login?"), "{login}");
+	let oauth_query = login.split_once('?').unwrap().1;
+
+	// The login page signs the user in with the provider, handing back the
+	// signed query.
+	let signed_in = request(
+		&auth,
+		"POST",
+		"/sign-in/social",
+		&[],
+		json_body(json!({ "provider": "idp", "callbackURL": "/dashboard", "oauth_query": oauth_query })),
+	)
+	.await;
+	assert_eq!(signed_in.status, 200, "{}", signed_in.body);
+	let to_idp = signed_in.body["url"].as_str().unwrap().to_string();
+	assert!(to_idp.starts_with(&format!("{IDP}/authorize?")), "{to_idp}");
+	let state = query_param(&to_idp, "state").unwrap();
+	let state_cookie: String = signed_in
+		.headers
+		.get_all("set-cookie")
+		.iter()
+		.filter_map(|v| v.to_str().ok()?.split(';').next().map(String::from))
+		.collect::<Vec<_>>()
+		.join("; ");
+
+	// The provider calls back in the user's browser.
+	let callback = format!("/callback/idp?code=good-code&state={state}");
+	let back = request(&auth, "GET", &callback, &[("cookie", &state_cookie), ("accept", "text/html")], None).await;
+	assert_eq!(back.status, 302, "{}", back.body);
+	let to_client = back.location();
+	assert!(to_client.starts_with(CALLBACK), "the authorization resumed to the client: {to_client}");
+	assert_eq!(query_param(&to_client, "state").as_deref(), Some("state-3"));
+	let code = query_param(&to_client, "code").expect("a code");
+	assert!(back.headers.get_all("set-cookie").iter().any(|c| c.to_str().unwrap_or_default().contains("session_token")), "the user is signed in");
+
+	let issued = token(
+		&auth,
+		&[("grant_type", "authorization_code"), ("client_id", &client_id), ("code", &code), ("code_verifier", verifier), ("redirect_uri", CALLBACK)],
+	)
+	.await;
+	assert_eq!(issued.status, 200, "{}", issued.body);
+	let user_info =
+		request(&auth, "GET", "/oauth2/userinfo", &[("authorization", &format!("Bearer {}", issued.body["access_token"].as_str().unwrap()))], None)
+			.await;
+	assert_eq!(user_info.body["name"], "Grace Hopper", "the token is the social user's");
 }

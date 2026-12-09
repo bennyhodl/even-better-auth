@@ -12,8 +12,8 @@
 //!   amends the request (`headers`, `body`, `query`, `params`);
 //! - an `APIError` thrown by the host surfaces as the call's error.
 //!
-//! Any envelope may carry `skipSessionRefresh`, the request state the host
-//! code left.
+//! Any envelope may carry `skipSessionRefresh` and `oauthServerContext`,
+//! the request state the host code left.
 
 use std::sync::Arc;
 
@@ -103,6 +103,9 @@ impl Ctx {
 		}
 		if let Some(skip) = out.get("skipSessionRefresh").and_then(Value::as_bool) {
 			self.skip_session_refresh = skip;
+		}
+		if let Some(added) = out.get("oauthServerContext").and_then(Value::as_object).filter(|c| !c.is_empty()) {
+			super::oauth::add_oauth_server_context(self, added.clone());
 		}
 	}
 }

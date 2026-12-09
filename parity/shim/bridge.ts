@@ -17,7 +17,7 @@ import {
 	runWithRequestState,
 	tryGetCurrentAuthEndpointContext,
 } from "upstream:@better-auth/core/context";
-import { setOAuthState } from "../../upstream/better-auth/packages/better-auth/src/api/state/oauth";
+import { getOAuthServerContext, setOAuthState } from "../../upstream/better-auth/packages/better-auth/src/api/state/oauth";
 import {
 	getShouldSkipSessionRefresh,
 	setShouldSkipSessionRefresh,
@@ -272,24 +272,29 @@ async function responseEnvelope(value: unknown) {
  * Runs `fn` in a request state seeded from Rust's (`oauthState`,
  * `skipSessionRefresh`); returns its result and the refresh flag it left.
  */
-async function inRequestState<T>(view: any, fn: () => Promise<T>): Promise<{ out: T; skipSessionRefresh: boolean }> {
+async function inRequestState<T>(
+	view: any,
+	fn: () => Promise<T>,
+): Promise<{ out: T; skipSessionRefresh: boolean; oauthServerContext?: Record<string, unknown> }> {
 	return runWithRequestState(new WeakMap(), async () => {
 		if (view.oauthState) await setOAuthState(reviveDates(view.oauthState));
 		if (view.skipSessionRefresh) await setShouldSkipSessionRefresh(true);
 		const out = await fn();
-		return { out, skipSessionRefresh: !!(await getShouldSkipSessionRefresh()) };
+		// What `addOAuthServerContext` added, for Rust's state generation.
+		const oauthServerContext = (await getOAuthServerContext()) ?? undefined;
+		return { out, skipSessionRefresh: !!(await getShouldSkipSessionRefresh()), oauthServerContext };
 	});
 }
 
 /** Runs a JS endpoint, answering with Rust's reply envelope. */
 function endpointInvoker(endpoint: any, makeContext: ContextFactory) {
 	return async (view: any) => {
-		const { out, skipSessionRefresh } = await inRequestState(view, () => endpoint(callInput(view, makeContext)));
+		const { out, skipSessionRefresh, oauthServerContext } = await inRequestState(view, () => endpoint(callInput(view, makeContext)));
 		const headers = out?.headers ? [...new Headers(out.headers).entries()] : [];
 		if (out?.response instanceof Response) {
-			return { kind: "raw", response: await responseEnvelope(out.response), headers, skipSessionRefresh };
+			return { kind: "raw", response: await responseEnvelope(out.response), headers, skipSessionRefresh, oauthServerContext };
 		}
-		return { kind: "json", value: out?.response ?? null, headers, status: out?.status, skipSessionRefresh };
+		return { kind: "json", value: out?.response ?? null, headers, status: out?.status, skipSessionRefresh, oauthServerContext };
 	};
 }
 
@@ -298,22 +303,22 @@ function hookInvoker(middleware: any, makeContext: ContextFactory) {
 	return async (view: any) => {
 		const state = await inRequestState(view, () => middleware(callInput(view, makeContext)));
 		const out = state.out;
-		const skipSessionRefresh = state.skipSessionRefresh;
+		const { skipSessionRefresh, oauthServerContext } = state;
 		const headers = out?.headers ? [...new Headers(out.headers).entries()] : [];
 		const response = out?.response;
 		if (response instanceof Response) {
-			return { kind: "raw", response: await responseEnvelope(response), headers, skipSessionRefresh };
+			return { kind: "raw", response: await responseEnvelope(response), headers, skipSessionRefresh, oauthServerContext };
 		}
 		if (response && typeof response === "object" && "context" in response && typeof response.context === "object") {
 			const context = { ...response.context };
 			if (context.headers instanceof Headers) context.headers = [...context.headers.entries()];
-			return { kind: "context", context, headers, skipSessionRefresh };
+			return { kind: "context", context, headers, skipSessionRefresh, oauthServerContext };
 		}
 		if (response !== undefined && response !== null && typeof response === "object") {
-			return { kind: "json", value: response, headers, skipSessionRefresh };
+			return { kind: "json", value: response, headers, skipSessionRefresh, oauthServerContext };
 		}
-		if (response !== undefined) return { kind: "json", value: response, headers, skipSessionRefresh };
-		return { kind: "continue", headers, skipSessionRefresh };
+		if (response !== undefined) return { kind: "json", value: response, headers, skipSessionRefresh, oauthServerContext };
+		return { kind: "continue", headers, skipSessionRefresh, oauthServerContext };
 	};
 }
 
