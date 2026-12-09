@@ -301,8 +301,9 @@ async fn client_jwks(ctx: &Ctx, provider: &OAuthProvider, client: &Record, force
 					return Ok(jwks.clone());
 				}
 				let terminal = matches!(cache.last_failure(&key), Some((false, _, _)));
+				let servable = !terminal && failed_at - fetched_at <= stale_if_error;
 				if let FetchFailure::Transient(reason) = &failure
-					&& !terminal && failed_at - fetched_at <= stale_if_error
+					&& servable
 				{
 					return Ok(serve_stale(jwks, reason));
 				}
