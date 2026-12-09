@@ -91,6 +91,13 @@ async fn an_ip_literal_host_is_classified_itself_and_never_looked_up() {
 	assert_eq!(response.status, 200);
 	assert_eq!(answers.lookups.load(Ordering::SeqCst), 0);
 	assert_eq!(host.connects(), vec![("93.184.216.34".to_string(), "93.184.216.34:8443".parse().unwrap())]);
+	// An IPv6 literal: no SNI name but the address, and the bracketed Host.
+	let (answers, host) = (Answers::default(), json_host());
+	let response = HttpsFetch::with(answers.clone(), host.clone()).fetch(&request("https://[2606:2800:220:1::1]/c.json")).await.unwrap();
+	assert_eq!(response.status, 200);
+	assert_eq!(answers.lookups.load(Ordering::SeqCst), 0);
+	assert_eq!(host.connects(), vec![("2606:2800:220:1::1".to_string(), "[2606:2800:220:1::1]:443".parse().unwrap())]);
+	assert!(host.requests.lock().unwrap()[0].to_lowercase().contains("host: [2606:2800:220:1::1]\r\n"));
 }
 
 #[tokio::test]
