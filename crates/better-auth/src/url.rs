@@ -301,6 +301,24 @@ pub fn append_query_params(input: &str, params: &[(&str, &str)]) -> Result<Strin
 	Ok(if relative { href[URL_REFERENCE_ORIGIN.len()..].to_string() } else { href })
 }
 
+/// `url.searchParams.set(key, value)`: in place of the first `key`, the
+/// others dropped.
+pub fn set_query_param(url: &mut Url, key: &str, value: &str) {
+	let mut pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+	match pairs.iter().position(|(k, _)| k == key) {
+		Some(first) => {
+			pairs[first].1 = value.into();
+			let mut at = 0;
+			pairs.retain(|(k, _)| {
+				at += 1;
+				at - 1 == first || k != key
+			});
+		}
+		None => pairs.push((key.into(), value.into())),
+	}
+	url.query_pairs_mut().clear().extend_pairs(pairs);
+}
+
 /// `new URLSearchParams(params).toString()`.
 pub fn form_urlencode(params: &[(&str, &str)]) -> String {
 	url::form_urlencoded::Serializer::new(String::new()).extend_pairs(params).finish()

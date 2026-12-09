@@ -4,12 +4,16 @@
 //! run in order: the user's `hooks.before`/`hooks.after` first, then each
 //! plugin's.
 
+pub mod access;
 pub mod api_key;
 mod bearer;
+pub mod device_authorization;
 pub mod email_otp;
 pub mod external;
+pub mod generic_oauth;
 pub mod jwt;
 pub mod multi_session;
+pub mod open_api;
 pub mod organization;
 pub mod user_hooks;
 
@@ -139,6 +143,9 @@ pub fn build(options: &crate::options::Options) -> Vec<Arc<dyn Plugin>> {
 			(None, "jwt") => Arc::new(jwt::Jwt::new(p)),
 			(None, "email-otp") => Arc::new(email_otp::EmailOtp::new(p)),
 			(None, "organization") => Arc::new(organization::Organization::new(p)),
+			(None, "open-api") => Arc::new(open_api::OpenApi::new(p)),
+			(None, "generic-oauth") => Arc::new(generic_oauth::GenericOAuth::new(p)),
+			(None, "device-authorization") => Arc::new(device_authorization::DeviceAuthorization::new(p)),
 			// Only when the host handed over the configuration: a plugin whose
 			// options the port cannot see keeps running on the host.
 			(None, "api-key") if p.rest.contains_key("options") => Arc::new(api_key::ApiKeyPlugin::new(p)),
@@ -154,6 +161,16 @@ pub fn build(options: &crate::options::Options) -> Vec<Arc<dyn Plugin>> {
 		out.push(native);
 	}
 	out
+}
+
+/// The ids of the plugins this crate runs whole: built natively, with
+/// nothing borrowed from a JavaScript side. A host that also holds such a
+/// plugin as JavaScript must not run that side's `init`: the native one did
+/// the work.
+pub fn complete(plugins: &[Arc<dyn Plugin>]) -> Vec<&str> {
+	let is_external = |p: &Arc<dyn Plugin>| (p.as_ref() as &dyn std::any::Any).is::<external::ExternalPlugin>();
+	let borrowed: Vec<&str> = plugins.iter().filter(|p| is_external(p)).map(|p| p.id()).collect();
+	plugins.iter().map(|p| p.id()).filter(|id| !borrowed.contains(id)).collect()
 }
 
 /// The built-in plugin of type `P` the server runs, for its endpoints to

@@ -127,7 +127,7 @@ impl Provider for Cognito {
 	fn can_refresh(&self) -> bool {
 		true
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<Tokens> {
+	async fn refresh_access_token(&self, refresh_token: &str, _ctx: &Value) -> Result<Tokens> {
 		let endpoints = self.require_endpoints()?;
 		self.0.refresh(&endpoints.token, refresh_token).await
 	}

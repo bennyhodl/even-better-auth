@@ -11,6 +11,7 @@
 //! This crate only implements `better-auth`'s public seams (`Adapter`,
 //! `Callback`, the log sink) with those functions.
 
+use std::cell::RefCell;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -59,7 +60,16 @@ fn js_error(e: JsValue) -> Error {
 	}
 	// A value JS stashed: the boundary rethrows the original object.
 	if let Some(id) = js_sys::Reflect::get(&e, &"__thrown".into()).ok().and_then(|v| v.as_f64()) {
-		return Error::Internal { name, message, cause: Some(Box::new(json!({ "$thrown": id }))) };
+		let mut cause = json!({ "$thrown": id });
+		// What identifies a database error (a driver's `code`, `errno`, ...).
+		for key in better_auth::db::ERROR_IDENTIFIERS {
+			match js_sys::Reflect::get(&e, &key.into()) {
+				Ok(v) if v.as_string().is_some() => cause[key] = json!(v.as_string()),
+				Ok(v) if v.as_f64().is_some() => cause[key] = json!(v.as_f64()),
+				_ => {}
+			}
+		}
+		return Error::Internal { name, message, cause: Some(Box::new(cause)) };
 	}
 	// Keep a thrown plain value (not an Error) as the cause, as JSON.
 	let is_error = e.is_instance_of::<js_sys::Error>();
@@ -147,6 +157,7 @@ fn describe_provider(p: &dyn better_auth::social::Provider) -> Value {
 	json!({
 		"id": p.id(),
 		"name": p.name(),
+		"issuer": p.issuer(),
 		"canRefresh": p.can_refresh(),
 		"canRevoke": p.supports_revoke(),
 		"canEndSession": p.supports_end_session(),
@@ -314,10 +325,18 @@ impl better_auth::http_client::HttpClient for JsHttp {
 			"body": body,
 			"refuseRedirects": req.refuse_redirects,
 			"plainFetch": req.plain_fetch,
+			"manualRedirects": req.manual_redirects,
+			"timeoutMs": req.timeout_ms,
 		});
 		let out = call_js(&self.fetch, &[payload.to_string().into()]).await?;
 		if out.get("refused").and_then(Value::as_bool) == Some(true) {
 			return Err(better_auth::http_client::redirect_refused(&req.url));
+		}
+		if let Some(r) = out.get("redirect").filter(|r| r.is_object()) {
+			return Ok(FetchResult::Redirect {
+				status: r.get("status").and_then(Value::as_u64).unwrap_or(0) as u16,
+				location: r.get("location").and_then(Value::as_str).map(String::from),
+			});
 		}
 		if let Some(e) = out.get("error").filter(|e| !e.is_null()) {
 			let status = e.get("status").and_then(Value::as_u64).unwrap_or(0) as u16;
@@ -479,11 +498,14 @@ impl better_auth::social::Provider for JsProvider {
 			ProviderMeta::Host(h) => h.spec.requires_id_token_nonce,
 		})
 	}
+	/// Set on the facade by JavaScript, or by the provider itself.
 	fn disable_sign_up(&self) -> bool {
-		self.flag("disableSignUp").unwrap_or(false) || self.flag("options.disableSignUp").unwrap_or(false)
+		self.flag("disableSignUp").unwrap_or(false) || self.flag("options.disableSignUp").unwrap_or(false) || self.options().disable_sign_up
 	}
 	fn disable_implicit_sign_up(&self) -> bool {
-		self.flag("disableImplicitSignUp").unwrap_or(false) || self.flag("options.disableImplicitSignUp").unwrap_or(false)
+		self.flag("disableImplicitSignUp").unwrap_or(false)
+			|| self.flag("options.disableImplicitSignUp").unwrap_or(false)
+			|| self.options().disable_implicit_sign_up
 	}
 	fn issuer(&self) -> Option<String> {
 		match &self.meta {
@@ -575,8 +597,8 @@ impl better_auth::social::Provider for JsProvider {
 	async fn user_info_from_id_token(&self, id_token: &str) -> Result<Option<better_auth::social::UserInfo>> {
 		Ok(better_auth::social::UserInfo::from_json(&self.run("getUserInfoFromIdToken", vec![json!(id_token)]).await?))
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<better_auth::oauth2::Tokens> {
-		Ok(better_auth::oauth2::Tokens::from_json(&self.run("refreshAccessToken", vec![json!(refresh_token)]).await?))
+	async fn refresh_access_token(&self, refresh_token: &str, ctx: &Value) -> Result<better_auth::oauth2::Tokens> {
+		Ok(better_auth::oauth2::Tokens::from_json(&self.run("refreshAccessToken", vec![json!(refresh_token), ctx.clone()]).await?))
 	}
 	async fn revoke_token(&self, token: &str) -> Result<()> {
 		self.run("revokeToken", vec![json!(token)]).await.map(|_| ())
@@ -635,7 +657,11 @@ async fn provider_direct(p: &Arc<dyn better_auth::social::Provider>, method: &st
 			.await?
 			.map(|i| json!({ "user": i.user, "data": i.data }))
 			.unwrap_or(Value::Null),
-		"refreshAccessToken" => p.refresh_access_token(arg.as_str().unwrap_or_default()).await?.to_json(),
+		// The facade hands back the endpoint context it was called with.
+		"refreshAccessToken" => {
+			let ctx = a.get(1).filter(|c| !c.is_null()).map(|c| json!({ "$ctx": c })).unwrap_or(Value::Null);
+			p.refresh_access_token(arg.as_str().unwrap_or_default(), &ctx).await?.to_json()
+		}
 		"revokeToken" => {
 			p.revoke_token(arg.as_str().unwrap_or_default()).await?;
 			Value::Null
@@ -666,7 +692,12 @@ fn log_sink(level: better_auth::logger::Level, line: &str, args: &[Value]) {
 pub struct Auth {
 	inner: BetterAuth,
 	/// The Rust providers behind the JS facades.
-	providers: Vec<Arc<dyn better_auth::social::Provider>>,
+	providers: RefCell<Vec<Arc<dyn better_auth::social::Provider>>>,
+	/// The [`JsProvider`]s in the server's provider list. Anything else in
+	/// the list was added since (see [`Auth::adopt_providers`]).
+	facades: RefCell<Vec<Arc<dyn better_auth::social::Provider>>>,
+	/// Wraps a Rust provider in the [`JsProvider`] calling its facade.
+	wrap: Box<dyn Fn(ProviderMeta) -> Arc<dyn better_auth::social::Provider>>,
 	js_adapter: JsAdapter,
 }
 
@@ -757,20 +788,64 @@ impl Auth {
 		let hooks = Arc::new(better_auth::hooks::CallbackHooks::from_options(&options));
 		let mut ctx = better_auth::AuthContext::new(options, adapter, http.clone(), has_database, hooks).await.map_err(to_js)?;
 		overrides.apply(&mut ctx);
-		let providers = std::mem::take(&mut ctx.social_providers);
+		let providers = ctx.social_providers.list();
 		let provider_call = get("provider")?;
 		let provider_prop = get("providerProp")?;
+		let wrap = Box::new(move |meta: ProviderMeta| {
+			Arc::new(JsProvider { meta, call: provider_call.clone(), prop: provider_prop.clone() }) as Arc<dyn better_auth::social::Provider>
+		});
 		// Providers JS supplied come first, like `init`'s
 		// `genericProviders.concat(ctx.socialProviders)`.
-		ctx.social_providers = host_providers
+		let facades: Vec<_> = host_providers
 			.into_iter()
 			.map(|spec| ProviderMeta::Host(Box::new(HostProvider { spec, http: http.clone() })))
 			.chain(providers.iter().map(|p| ProviderMeta::Rust(p.clone())))
-			.map(|meta| {
-				Arc::new(JsProvider { meta, call: provider_call.clone(), prop: provider_prop.clone() }) as Arc<dyn better_auth::social::Provider>
+			.map(&wrap)
+			.collect();
+		ctx.social_providers.replace(facades.clone());
+		Ok(Auth { inner: BetterAuth::from_context(ctx), providers: RefCell::new(providers), facades: RefCell::new(facades), wrap, js_adapter })
+	}
+
+	/// Puts the providers the server gained while running (generic OAuth
+	/// installs one when its discovery succeeds) behind facades like the
+	/// rest. The caller creates the JS side of each from [`Auth::providers`].
+	fn adopt_providers(&self) {
+		let list = self.inner.context().social_providers.list();
+		let mut facades = self.facades.borrow_mut();
+		let is_new = |p: &Arc<dyn better_auth::social::Provider>| !facades.iter().any(|f| Arc::ptr_eq(f, p));
+		if !list.iter().any(is_new) {
+			return;
+		}
+		let mut providers = self.providers.borrow_mut();
+		let mut adopted = vec![];
+		let wrapped: Vec<_> = list
+			.into_iter()
+			.map(|p| {
+				if !is_new(&p) {
+					return p;
+				}
+				adopted.push(p.clone());
+				(self.wrap)(ProviderMeta::Rust(p))
 			})
 			.collect();
-		Ok(Auth { inner: BetterAuth::from_context(ctx), providers, js_adapter })
+		providers.splice(0..0, adopted);
+		*facades = wrapped.clone();
+		self.inner.context().social_providers.replace(wrapped);
+	}
+
+	/// The ids of the plugins the server runs whole, which need nothing of
+	/// their JavaScript side: not its endpoints, not its `init`.
+	/// `createAuthCookie(name, attributes)`: the cookie `name` as the server
+	/// names it, with `attributes` laid under the configured ones.
+	#[wasm_bindgen(js_name = createAuthCookie)]
+	pub fn create_auth_cookie(&self, name: String, attributes_json: String) -> std::result::Result<String, JsValue> {
+		let attributes = serde_json::from_str(&attributes_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+		Ok(cookie_json(&self.inner.context().cookie_factory.create(&name, attributes)).to_string())
+	}
+
+	#[wasm_bindgen(js_name = completePlugins)]
+	pub fn complete_plugins(&self) -> String {
+		json!(better_auth::plugins::complete(&self.inner.context().plugins)).to_string()
 	}
 
 	/// Handles `{ method, url, headers, body }`, resolving to
@@ -801,6 +876,7 @@ impl Auth {
 			url: r["url"].as_str().unwrap_or_default().to_string(),
 			method: r["method"].as_str().unwrap_or("GET").to_string(),
 			headers: headers_from_json(&r["headers"]),
+			body: None,
 		});
 		let input = Input {
 			body: v.get("body").cloned(),
@@ -875,15 +951,16 @@ impl Auth {
 
 	/// The configured providers: `[{ id, name, canRefresh, ... }]`.
 	pub fn providers(&self) -> String {
-		Value::Array(self.providers.iter().map(|p| describe_provider(p.as_ref())).collect()).to_string()
+		self.adopt_providers();
+		Value::Array(self.providers.borrow().iter().map(|p| describe_provider(p.as_ref())).collect()).to_string()
 	}
 
 	/// Calls a Rust provider method directly.
 	#[wasm_bindgen(js_name = providerCall)]
 	pub async fn provider_call(&self, id: String, method: String, args_json: String) -> std::result::Result<String, JsValue> {
 		let args: Vec<Value> = serde_json::from_str(&args_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-		let p = self.providers.iter().find(|p| p.id() == id).ok_or_else(|| JsValue::from_str("unknown provider"))?;
-		Ok(provider_direct(p, &method, args).await.map_err(to_js)?.to_string())
+		let p = self.providers.borrow().iter().find(|p| p.id() == id).cloned().ok_or_else(|| JsValue::from_str("unknown provider"))?;
+		Ok(provider_direct(&p, &method, args).await.map_err(to_js)?.to_string())
 	}
 
 	/// Endpoint metadata: `[{ key, path, methods, serverOnly }]`.
@@ -1180,6 +1257,12 @@ fn helper_call(name: &str, a: &[Value]) -> Result<Value> {
 			})?)
 		}
 		"isSafeUrlScheme" => json!(u::is_safe_url_scheme(&s0())),
+		// plugins/access
+		"authorize" => {
+			let role = better_auth::plugins::access::Role { statements: parse(a.first())? };
+			let connector = better_auth::plugins::access::Connector::parse(a.get(2));
+			serde_json::to_value(role.authorize(a.get(1).unwrap_or(&Value::Null), connector)?)?
+		}
 		// core/oauth2/basic-credentials, core/oauth2/utils
 		"encodeBasicCredentials" => json!(better_auth::oauth2::encode_basic_credentials(&s0(), &arg_str(a, 1).unwrap_or_default())),
 		"decodeBasicCredentials" => {

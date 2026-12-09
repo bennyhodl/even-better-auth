@@ -14,11 +14,12 @@ pub fn endpoint() -> Endpoint {
 		require_headers: true,
 		body: Some(|| {
 			v::optional(v::object(vec![
-				("callbackURL", v::optional(v::string())),
-				("disableRedirect", v::optional(v::boolean())),
-				("state", v::optional(v::string())),
+				("callbackURL", v::optional(v::describe(v::string(), "The URL to redirect to after provider logout"))),
+				("disableRedirect", v::optional(v::describe(v::boolean(), "Return the provider logout URL without redirecting"))),
+				("state", v::optional(v::describe(v::string(), "State to pass to the provider logout endpoint"))),
 			]))
 		}),
+		openapi: Some(|| crate::api::openapi::metadata("core", "signOut")),
 		..Endpoint::new("signOut", "/sign-out", &["POST"], |ctx| boxed(sign_out(ctx)))
 	}
 }
@@ -65,7 +66,7 @@ async fn provider_logout_url(ctx: &mut Ctx, user_id: &str) -> Option<String> {
 		.into_iter()
 		.filter(|a| {
 			let pid = str_field(a, "providerId").unwrap_or_default();
-			ctx.auth.social_providers.iter().any(|p| p.id() == pid && p.supports_end_session())
+			ctx.auth.provider(pid).is_some_and(|p| p.supports_end_session())
 		})
 		.collect();
 	if logout.is_empty() {
@@ -81,7 +82,7 @@ async fn provider_logout_url(ctx: &mut Ctx, user_id: &str) -> Option<String> {
 		if !seen.insert(pid.clone()) {
 			continue;
 		}
-		let Some(provider) = ctx.auth.social_providers.iter().find(|p| p.id() == pid).cloned() else { continue };
+		let Some(provider) = ctx.auth.provider(&pid) else { continue };
 		let id_token = a.get("idToken").and_then(Value::as_str).map(String::from);
 		match provider.end_session_url(id_token.as_deref(), post_logout.as_deref(), state.as_deref()).await {
 			Ok(Some(url)) => return Some(url),

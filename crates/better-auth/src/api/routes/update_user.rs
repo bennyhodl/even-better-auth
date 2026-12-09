@@ -18,20 +18,26 @@ pub fn endpoints() -> Vec<Endpoint> {
 	vec![
 		Endpoint {
 			operation_id: Some("updateUser"),
-			body: Some(|| crate::validation::Schema::Record(Box::new(v::any()))),
+			body: Some(|| v::keyed_record(v::describe(v::string(), "Field name must be a string"), v::any())),
 			middleware: &[session_middleware],
+			openapi: Some(|| crate::api::openapi::metadata("core", "updateUser")),
 			..Endpoint::new("updateUser", "/update-user", &["POST"], |ctx| boxed(update_user(ctx)))
 		},
 		Endpoint {
 			operation_id: Some("changePassword"),
 			body: Some(|| {
-				v::object(vec![("newPassword", v::string()), ("currentPassword", v::string()), ("revokeOtherSessions", v::optional(v::boolean()))])
+				v::object(vec![
+					("newPassword", v::describe(v::string(), "The new password to set")),
+					("currentPassword", v::describe(v::string(), "The current password is required")),
+					("revokeOtherSessions", v::optional(v::describe(v::boolean(), "Must be a boolean value"))),
+				])
 			}),
 			middleware: &[sensitive_session_middleware],
+			openapi: Some(|| crate::api::openapi::metadata("core", "changePassword")),
 			..Endpoint::new("changePassword", "/change-password", &["POST"], |ctx| boxed(change_password(ctx)))
 		},
 		Endpoint {
-			body: Some(|| v::object(vec![("newPassword", v::string())])),
+			body: Some(|| v::object(vec![("newPassword", v::describe(v::string(), "The new password to set is required"))])),
 			middleware: &[sensitive_session_middleware],
 			server_only: true,
 			// `createAuthEndpoint.serverOnly`: no path, so no HTTP route.
@@ -40,22 +46,35 @@ pub fn endpoints() -> Vec<Endpoint> {
 		Endpoint {
 			body: Some(|| {
 				v::object(vec![
-					("callbackURL", v::optional(v::string())),
-					("password", v::optional(v::string())),
-					("token", v::optional(v::string())),
+					("callbackURL", v::optional(v::describe(v::string(), "The callback URL to redirect to after the user is deleted"))),
+					("password", v::optional(v::describe(v::string(), "The password of the user is required to delete the user"))),
+					("token", v::optional(v::describe(v::string(), "The token to delete the user is required"))),
 				])
 			}),
 			middleware: &[sensitive_session_middleware],
+			openapi: Some(|| crate::api::openapi::metadata("core", "deleteUser")),
 			..Endpoint::new("deleteUser", "/delete-user", &["POST"], |ctx| boxed(delete_user(ctx)))
 		},
 		Endpoint {
-			query: Some(|| v::object(vec![("token", v::string()), ("callbackURL", v::optional(v::string()))])),
+			query: Some(|| {
+				v::object(vec![
+					("token", v::describe(v::string(), "The token to verify the deletion request")),
+					("callbackURL", v::optional(v::describe(v::string(), "The URL to redirect to after deletion"))),
+				])
+			}),
 			middleware: &[callback_origin_check],
+			openapi: Some(|| crate::api::openapi::metadata("core", "deleteUserCallback")),
 			..Endpoint::new("deleteUserCallback", "/delete-user/callback", &["GET"], |ctx| boxed(delete_user_callback(ctx)))
 		},
 		Endpoint {
-			body: Some(|| v::object(vec![("newEmail", v::email()), ("callbackURL", v::optional(v::string()))])),
+			body: Some(|| {
+				v::object(vec![
+					("newEmail", v::describe(v::email(), "The new email address to set must be a valid email address")),
+					("callbackURL", v::optional(v::describe(v::string(), "The URL to redirect to after email verification"))),
+				])
+			}),
 			middleware: &[sensitive_session_middleware],
+			openapi: Some(|| crate::api::openapi::metadata("core", "changeEmail")),
 			..Endpoint::new("changeEmail", "/change-email", &["POST"], |ctx| boxed(change_email(ctx)))
 		},
 	]

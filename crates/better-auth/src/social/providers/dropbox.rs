@@ -34,7 +34,7 @@ impl Provider for Dropbox {
 	fn can_refresh(&self) -> bool {
 		true
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<Tokens> {
+	async fn refresh_access_token(&self, refresh_token: &str, _ctx: &Value) -> Result<Tokens> {
 		self.0.refresh(TOKEN_ENDPOINT, refresh_token).await
 	}
 
@@ -42,16 +42,9 @@ impl Provider for Dropbox {
 		if let Some(r) = self.0.user_info_override(tokens).await {
 			return r;
 		}
-		let request = FetchRequest {
-			method: "POST".into(),
-			url: "https://api.dropboxapi.com/2/users/get_current_account".into(),
-			query: vec![],
-			headers: vec![],
-			body: None,
-			refuse_redirects: false,
-			plain_fetch: false,
-		}
-		.header("authorization", util::bearer(tokens));
+		let request = FetchRequest { method: "POST".into(), ..FetchRequest::get("https://api.dropboxapi.com/2/users/get_current_account") }
+			.follow_redirects()
+			.header("authorization", util::bearer(tokens));
 		let FetchResult::Data(profile) = self.0.http.fetch(request).await? else { return Ok(None) };
 		let verified = profile.get("email_verified").is_some_and(util::truthy);
 		let user = user_map(&[

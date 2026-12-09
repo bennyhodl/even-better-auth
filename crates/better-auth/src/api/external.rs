@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 use super::{Ctx, RawResponse, Reply, merge_response_headers};
 use crate::callback::Callback;
 use crate::error::Result;
+use crate::plugins::open_api::SchemaDoc;
 use crate::runtime::{BoxFuture, boxed};
 
 /// An externally implemented endpoint handler with its validators and
@@ -36,6 +37,12 @@ pub struct ExternalEndpoint {
 	/// Built-in middleware to run first, by name (`session`, `freshSession`,
 	/// `sensitiveSession`, `requestOnlySession`).
 	pub uses: Vec<String>,
+	/// What the open-api plugin documents the endpoint from, as the host
+	/// described it: the structure of the body and query schemas, and the
+	/// endpoint's `metadata.openapi`.
+	pub body_doc: Option<SchemaDoc>,
+	pub query_doc: Option<SchemaDoc>,
+	pub openapi: Option<Value>,
 }
 
 pub fn pairs_to_headers(v: &Value) -> HeaderMap {

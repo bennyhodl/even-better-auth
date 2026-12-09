@@ -223,6 +223,8 @@ const TABLES: &[&[ErrorCode]] = &[
 	crate::plugins::email_otp::codes::ALL,
 	crate::plugins::organization::codes::ALL,
 	crate::plugins::api_key::codes::ALL,
+	crate::plugins::generic_oauth::codes::ALL,
+	crate::plugins::device_authorization::codes::ALL,
 ];
 
 error_codes! {

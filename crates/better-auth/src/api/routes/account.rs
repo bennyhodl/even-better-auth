@@ -19,10 +19,17 @@ fn stored_scopes(scope: Option<&str>) -> Vec<String> {
 	scope.unwrap_or_default().split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
 }
 
+fn user_id() -> Schema {
+	v::optional(v::describe(v::string(), "The user ID associated with the account"))
+}
+
 fn selection_schema() -> Schema {
 	Schema::Union(vec![
-		Schema::Strict(vec![("accountId", v::string()), ("userId", v::optional(v::string()))]),
-		Schema::Strict(vec![("useAccountCookie", Schema::Literal(json!(true))), ("userId", v::optional(v::string()))]),
+		Schema::Strict(vec![("accountId", v::describe(v::string(), "The Better Auth account ID")), ("userId", user_id())]),
+		Schema::Strict(vec![
+			("useAccountCookie", v::describe(Schema::Literal(json!(true)), "Select the current OAuth account from its signed cookie")),
+			("userId", user_id()),
+		]),
 	])
 }
 
@@ -30,14 +37,15 @@ pub fn endpoints() -> Vec<Endpoint> {
 	vec![
 		Endpoint {
 			middleware: &[session_middleware],
+			openapi: Some(|| crate::api::openapi::metadata("core", "listUserAccounts")),
 			..Endpoint::new("listUserAccounts", "/list-accounts", &["GET"], |ctx| boxed(list_accounts(ctx)))
 		},
 		Endpoint {
 			require_headers: true,
 			body: Some(|| {
 				v::object(vec![
-					("callbackURL", v::optional(v::string())),
-					("provider", v::string()),
+					("callbackURL", v::optional(v::describe(v::string(), "The URL to redirect to after the user has signed in"))),
+					("provider", super::social::provider()),
 					(
 						"idToken",
 						v::optional(v::object(vec![
@@ -48,28 +56,48 @@ pub fn endpoints() -> Vec<Endpoint> {
 						])),
 					),
 					("requestSignUp", v::optional(v::boolean())),
-					("scopes", v::optional(v::array(v::string()))),
-					("errorCallbackURL", v::optional(v::string())),
-					("disableRedirect", v::optional(v::boolean())),
-					("loginHint", v::optional(v::string())),
-					("additionalParams", v::optional(Schema::Record(Box::new(v::string())))),
-					("additionalData", v::optional(Schema::Record(Box::new(v::any())))),
+					("scopes", v::optional(v::describe(v::array(v::string()), "Additional scopes to request from the provider"))),
+					(
+						"errorCallbackURL",
+						v::optional(v::describe(v::string(), "The URL to redirect to if there is an error during the link process")),
+					),
+					(
+						"disableRedirect",
+						v::optional(v::describe(
+							v::boolean(),
+							"Disable automatic redirection to the provider. Useful for handling the redirection yourself",
+						)),
+					),
+					("loginHint", v::optional(v::describe(v::string(), "The login hint to use for the authorization code request"))),
+					("additionalParams", super::social::additional_params()),
+					("additionalData", v::optional(v::record(v::any()))),
 				])
 			}),
 			middleware: &[sensitive_session_middleware],
+			openapi: Some(|| crate::api::openapi::metadata("core", "linkSocialAccount")),
 			..Endpoint::new("linkSocialAccount", "/link-social", &["POST"], |ctx| boxed(link_social(ctx)))
 		},
 		Endpoint {
-			body: Some(|| v::object(vec![("accountId", v::string())])),
+			body: Some(|| v::object(vec![("accountId", v::describe(v::string(), "The Better Auth account ID to unlink"))])),
 			middleware: &[fresh_session_middleware],
+			openapi: Some(|| crate::api::openapi::metadata("core", "unlinkAccount")),
 			..Endpoint::new("unlinkAccount", "/unlink-account", &["POST"], |ctx| boxed(unlink(ctx)))
 		},
 		Endpoint {
 			body: Some(selection_schema),
+			openapi: Some(|| crate::api::openapi::metadata("core", "getAccessToken")),
 			..Endpoint::new("getAccessToken", "/get-access-token", &["POST"], |ctx| boxed(get_access_token(ctx)))
 		},
-		Endpoint { body: Some(selection_schema), ..Endpoint::new("refreshToken", "/refresh-token", &["POST"], |ctx| boxed(refresh_token(ctx))) },
-		Endpoint { query: Some(selection_schema), ..Endpoint::new("accountInfo", "/account-info", &["GET"], |ctx| boxed(account_info(ctx))) },
+		Endpoint {
+			body: Some(selection_schema),
+			openapi: Some(|| crate::api::openapi::metadata("core", "refreshToken")),
+			..Endpoint::new("refreshToken", "/refresh-token", &["POST"], |ctx| boxed(refresh_token(ctx)))
+		},
+		Endpoint {
+			query: Some(selection_schema),
+			openapi: Some(|| crate::api::openapi::metadata("core", "accountInfo")),
+			..Endpoint::new("accountInfo", "/account-info", &["GET"], |ctx| boxed(account_info(ctx)))
+		},
 	]
 }
 
@@ -288,7 +316,7 @@ async fn valid_access_token(ctx: &mut Ctx, user_id: &str, sel: &Selection, accou
 		let refresh = str_field(&account, "refreshToken").filter(|s| !s.is_empty()).map(String::from);
 		if let Some(refresh) = refresh.filter(|_| expired && provider.can_refresh()) {
 			let decrypted = decrypt_token(ctx, &refresh)?;
-			let t = provider.refresh_access_token(&decrypted).await?;
+			let t = provider.refresh_access_token(&decrypted, &ctx.view()).await?;
 			let mut update = Record::new();
 			update.insert("accessToken".into(), set_token(ctx, t.access_token.as_deref())?.map(Value::String).unwrap_or(Value::Null));
 			update.insert("accessTokenExpiresAt".into(), t.access_token_expires_at.clone().map(Value::String).unwrap_or(Value::Null));
@@ -372,7 +400,7 @@ async fn refresh_token(ctx: &mut Ctx) -> Result<Reply> {
 	};
 	let result: Result<Value> = async {
 		let decrypted = decrypt_token(ctx, &refresh)?;
-		let t = provider.refresh_access_token(&decrypted).await?;
+		let t = provider.refresh_access_token(&decrypted, &ctx.view()).await?;
 		let resolved_refresh = match &t.refresh_token {
 			Some(r) => set_token(ctx, Some(r))?.unwrap_or_default(),
 			None => refresh.clone(),

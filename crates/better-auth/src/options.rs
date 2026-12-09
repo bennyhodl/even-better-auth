@@ -154,6 +154,17 @@ impl PluginOptions {
 		self.callbacks.get(&v.get("$fn")?.as_u64()?).cloned()
 	}
 
+	/// Reads a typed value out of `rest` (a plugin's `options`), its function
+	/// handles becoming the [`Callback`] fields of `T`.
+	pub fn typed<T: serde::de::DeserializeOwned>(&self, v: &Value) -> Result<T, serde_json::Error> {
+		let callbacks = self.callbacks.clone();
+		let resolve = move |id: u64| match callbacks.get(&id) {
+			Some(f) => f.clone(),
+			None => Callback::new(move |_| Box::pin(async move { Err(crate::error::Error::internal(format!("unknown function handle {id}"))) })),
+		};
+		crate::callback::with_resolver(resolve, || T::deserialize(v))
+	}
+
 	/// Puts `f` at `path` in `rest` (e.g. `["options", "sendVerificationOTP"]`)
 	/// as a handle [`callback`](Self::callback) resolves.
 	pub fn set_callback(&mut self, path: &[&str], f: Callback) {
@@ -378,6 +389,10 @@ pub struct AdvancedOptions {
 	pub database: AdvancedDatabaseOptions,
 	pub trusted_proxy_headers: Option<bool>,
 	pub background_tasks: Option<BackgroundTasks>,
+	/// The legacy `advanced.generateId`. Ids come from
+	/// `advanced.database.generateId`; the organization plugin only asks
+	/// whether this one is a function.
+	pub generate_id: Option<Value>,
 	pub skip_trailing_slashes: bool,
 }
 

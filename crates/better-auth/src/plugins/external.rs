@@ -52,6 +52,8 @@ fn methods(v: &Value) -> Vec<&'static str> {
 }
 
 /// An endpoint described as `{ "$endpoint": { handler, path, options } }`.
+/// `options.bodySchema` and `options.querySchema` describe the structure of
+/// the schemas behind the `body` and `query` validators.
 pub fn endpoint(p: &PluginOptions, key: &str, v: &Value) -> Option<Endpoint> {
 	let callback = |v: &Value| p.callback(v);
 	let e = v.get("$endpoint")?;
@@ -65,6 +67,9 @@ pub fn endpoint(p: &PluginOptions, key: &str, v: &Value) -> Option<Endpoint> {
 		body: opts.get("body").and_then(callback),
 		query: opts.get("query").and_then(callback),
 		uses: opts.get("use").and_then(Value::as_array).map(|a| a.iter().filter_map(|u| u.as_str().map(String::from)).collect()).unwrap_or_default(),
+		body_doc: opts.get("bodySchema").and_then(|d| serde_json::from_value(d.clone()).ok()),
+		query_doc: opts.get("querySchema").and_then(|d| serde_json::from_value(d.clone()).ok()),
+		openapi: meta.get("openapi").filter(|o| !o.is_null()).cloned(),
 	};
 	let mut endpoint = Endpoint::new("", "", &[], external::handler);
 	endpoint.key = Cow::Owned(key.to_string());

@@ -83,7 +83,7 @@ impl Provider for Salesforce {
 	fn can_refresh(&self) -> bool {
 		true
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<Tokens> {
+	async fn refresh_access_token(&self, refresh_token: &str, _ctx: &Value) -> Result<Tokens> {
 		refresh(&self.0, &self.endpoint("token"), TokenEndpointAuth::Default, refresh_token).await
 	}
 

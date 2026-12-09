@@ -581,12 +581,9 @@ fn error(status: &'static str, code: crate::error::ErrorCode) -> Error {
 	ApiError::from_code(status, code).into()
 }
 
-/// A body or query value `z.coerce.string()` accepts.
+/// A body value its `z.coerce.string()` schema made a string.
 fn coerced(value: &Value, key: &str) -> Option<String> {
-	match value.get(key)? {
-		Value::String(s) => Some(s.clone()),
-		other => Some(other.to_string()),
-	}
+	value.get(key)?.as_str().map(String::from)
 }
 
 // ---- access control ---------------------------------------------------------------
@@ -938,26 +935,53 @@ fn at_least(schema: v::Schema, check: fn(&Value) -> Option<&'static str>) -> v::
 	v::Schema::Refine(Box::new(schema), check)
 }
 
-fn permissions_schema() -> v::Schema {
-	v::Schema::Record(Box::new(v::array(v::string())))
+fn permissions_schema(description: &'static str) -> v::Schema {
+	v::describe(v::record(v::array(v::string())), description)
 }
 
 fn create_body() -> v::Schema {
 	v::object(vec![
-		("configId", v::optional(v::string())),
-		("name", v::optional(v::string())),
-		("expiresIn", v::nullable(v::optional(at_least(v::number(), min_one)))),
-		("prefix", v::optional(at_least(v::string(), prefix_format))),
-		("remaining", v::nullable(v::optional(at_least(v::number(), min_zero)))),
+		(
+			"configId",
+			v::optional(v::describe(
+				v::string(),
+				"The configuration ID to use for the API key. If not provided, the default configuration will be used.",
+			)),
+		),
+		("name", v::optional(v::describe(v::string(), "Name of the Api Key"))),
+		("expiresIn", v::nullable(v::optional(at_least(v::describe(v::number(), "Expiration time of the Api Key in seconds"), min_one)))),
+		("prefix", v::optional(at_least(v::describe(v::string(), "Prefix of the Api Key"), prefix_format))),
+		("remaining", v::nullable(v::optional(at_least(v::describe(v::number(), "Remaining number of requests. Server side only"), min_zero)))),
 		("metadata", v::optional(v::any())),
-		("refillAmount", v::optional(at_least(v::number(), min_one))),
-		("refillInterval", v::optional(v::number())),
-		("rateLimitTimeWindow", v::optional(v::number())),
-		("rateLimitMax", v::optional(v::number())),
-		("rateLimitEnabled", v::optional(v::boolean())),
-		("permissions", v::optional(permissions_schema())),
-		("userId", v::optional(v::any())),
-		("organizationId", v::optional(v::any())),
+		(
+			"refillAmount",
+			v::optional(at_least(v::describe(v::number(), "Amount to refill the remaining count of the Api Key. server-only. Eg: 100"), min_one)),
+		),
+		("refillInterval", v::optional(v::describe(v::number(), "Interval to refill the Api Key in milliseconds. server-only. Eg: 1000"))),
+		(
+			"rateLimitTimeWindow",
+			v::optional(v::describe(
+				v::number(),
+				"The duration in milliseconds where each request is counted. Once the `maxRequests` is reached, the request will be rejected until the `timeWindow` has passed, at which point the `timeWindow` will be reset. server-only. Eg: 1000",
+			)),
+		),
+		(
+			"rateLimitMax",
+			v::optional(v::describe(
+				v::number(),
+				"Maximum amount of requests allowed within a window. Once the `maxRequests` is reached, the request will be rejected until the `timeWindow` has passed, at which point the `timeWindow` will be reset. server-only. Eg: 100",
+			)),
+		),
+		("rateLimitEnabled", v::optional(v::describe(v::boolean(), "Whether the key has rate limiting enabled. server-only. Eg: true"))),
+		("permissions", v::optional(permissions_schema("Permissions of the Api Key."))),
+		(
+			"userId",
+			v::optional(v::describe(v::Schema::CoerceString, "User Id of the user that the Api Key belongs to. server-only. Eg: \"user-id\"")),
+		),
+		(
+			"organizationId",
+			v::optional(v::describe(v::Schema::CoerceString, "Organization Id of the organization that the Api Key belongs to. Eg: 'org-id'")),
+		),
 	])
 }
 
@@ -1132,11 +1156,30 @@ async fn create_api_key(ctx: &mut Ctx) -> Result<Reply> {
 }
 
 fn verify_body() -> v::Schema {
-	v::object(vec![("configId", v::optional(v::string())), ("key", v::string()), ("permissions", v::optional(permissions_schema()))])
+	v::object(vec![
+		(
+			"configId",
+			v::optional(v::describe(
+				v::string(),
+				"Configuration ID to scope verification to. When omitted, the key is validated against its own configuration.",
+			)),
+		),
+		("key", v::describe(v::string(), "The key to verify")),
+		("permissions", v::optional(permissions_schema("The permissions to verify."))),
+	])
 }
 
 fn get_query() -> v::Schema {
-	v::object(vec![("configId", v::optional(v::string())), ("id", v::string())])
+	v::object(vec![
+		(
+			"configId",
+			v::optional(v::describe(
+				v::string(),
+				"The configuration ID to use for the API key lookup. If not provided, the default configuration will be used.",
+			)),
+		),
+		("id", v::describe(v::string(), "The id of the Api Key")),
+	])
 }
 
 async fn get_api_key(ctx: &mut Ctx) -> Result<Reply> {
@@ -1158,20 +1201,38 @@ async fn get_api_key(ctx: &mut Ctx) -> Result<Reply> {
 
 fn update_body() -> v::Schema {
 	v::object(vec![
-		("configId", v::optional(v::string())),
-		("keyId", v::string()),
-		("userId", v::optional(v::any())),
-		("name", v::optional(v::string())),
-		("enabled", v::optional(v::boolean())),
-		("remaining", v::optional(at_least(v::number(), min_one))),
-		("refillAmount", v::optional(v::number())),
-		("refillInterval", v::optional(v::number())),
+		(
+			"configId",
+			v::optional(v::describe(
+				v::string(),
+				"The configuration ID to use for the API key lookup. If not provided, the default configuration will be used.",
+			)),
+		),
+		("keyId", v::describe(v::string(), "The id of the Api Key")),
+		(
+			"userId",
+			v::optional(v::describe(v::Schema::CoerceString, "The id of the user which the api key belongs to. server-only. Eg: \"some-user-id\"")),
+		),
+		("name", v::optional(v::describe(v::string(), "The name of the key"))),
+		("enabled", v::optional(v::describe(v::boolean(), "Whether the Api Key is enabled or not"))),
+		("remaining", v::optional(at_least(v::describe(v::number(), "The number of remaining requests"), min_one))),
+		("refillAmount", v::optional(v::describe(v::number(), "The refill amount"))),
+		("refillInterval", v::optional(v::describe(v::number(), "The refill interval"))),
 		("metadata", v::optional(v::any())),
-		("expiresIn", v::nullable(v::optional(at_least(v::number(), min_one)))),
-		("rateLimitEnabled", v::optional(v::boolean())),
-		("rateLimitTimeWindow", v::optional(v::number())),
-		("rateLimitMax", v::optional(v::number())),
-		("permissions", v::nullable(v::optional(permissions_schema()))),
+		("expiresIn", v::nullable(v::optional(at_least(v::describe(v::number(), "Expiration time of the Api Key in seconds"), min_one)))),
+		("rateLimitEnabled", v::optional(v::describe(v::boolean(), "Whether the key has rate limiting enabled."))),
+		(
+			"rateLimitTimeWindow",
+			v::optional(v::describe(v::number(), "The duration in milliseconds where each request is counted. server-only. Eg: 1000")),
+		),
+		(
+			"rateLimitMax",
+			v::optional(v::describe(
+				v::number(),
+				"Maximum amount of requests allowed within a window. Once the `maxRequests` is reached, the request will be rejected until the `timeWindow` has passed, at which point the `timeWindow` will be reset. server-only. Eg: 100",
+			)),
+		),
+		("permissions", v::nullable(v::optional(permissions_schema("Update the permissions on the API Key. server-only.")))),
 	])
 }
 
@@ -1282,7 +1343,16 @@ async fn update_api_key(ctx: &mut Ctx) -> Result<Reply> {
 }
 
 fn delete_body() -> v::Schema {
-	v::object(vec![("configId", v::optional(v::string())), ("keyId", v::string())])
+	v::object(vec![
+		(
+			"configId",
+			v::optional(v::describe(
+				v::string(),
+				"The configuration ID to use for the API key lookup. If not provided, the default configuration will be used.",
+			)),
+		),
+		("keyId", v::describe(v::string(), "The id of the Api Key")),
+	])
 }
 
 async fn delete_api_key(ctx: &mut Ctx) -> Result<Reply> {
@@ -1306,14 +1376,20 @@ async fn delete_api_key(ctx: &mut Ctx) -> Result<Reply> {
 }
 
 fn list_query() -> v::Schema {
-	let count = || v::optional(at_least(at_least(v::Schema::CoerceNumber, whole), min_zero));
+	let count = |description| v::optional(at_least(at_least(v::describe(v::Schema::CoerceNumber, description), whole), min_zero));
 	v::optional(v::object(vec![
-		("configId", v::optional(v::string())),
-		("organizationId", v::optional(v::string())),
-		("limit", count()),
-		("offset", count()),
-		("sortBy", v::optional(v::string())),
-		("sortDirection", v::optional(v::Schema::Enum(&["asc", "desc"]))),
+		("configId", v::optional(v::describe(v::string(), "Filter by configuration ID. If not provided, returns keys from all configurations."))),
+		(
+			"organizationId",
+			v::optional(v::describe(
+				v::string(),
+				"Organization ID to list keys for. If provided, returns organization-owned keys. If not provided, returns user-owned keys.",
+			)),
+		),
+		("limit", count("The number of API keys to return")),
+		("offset", count("The offset to start from")),
+		("sortBy", v::optional(v::describe(v::string(), "The field to sort by (e.g., createdAt, name, expiresAt)"))),
+		("sortDirection", v::optional(v::describe(v::Schema::Enum(&["asc", "desc"]), "The direction to sort by"))),
 	]))
 }
 
@@ -1453,22 +1529,33 @@ impl Plugin for ApiKeyPlugin {
 
 	fn endpoints(&self) -> Vec<Endpoint> {
 		vec![
-			Endpoint { body: Some(create_body), ..Endpoint::new("createApiKey", "/api-key/create", &["POST"], |ctx| boxed(create_api_key(ctx))) },
+			Endpoint {
+				body: Some(create_body),
+				openapi: Some(|| crate::api::openapi::metadata("api-key", "createApiKey")),
+				..Endpoint::new("createApiKey", "/api-key/create", &["POST"], |ctx| boxed(create_api_key(ctx)))
+			},
 			Endpoint { server_only: true, body: Some(verify_body), ..Endpoint::new("verifyApiKey", "", &["POST"], |ctx| boxed(verify_api_key(ctx))) },
 			Endpoint {
 				query: Some(get_query),
 				middleware: &[session_middleware],
+				openapi: Some(|| crate::api::openapi::metadata("api-key", "getApiKey")),
 				..Endpoint::new("getApiKey", "/api-key/get", &["GET"], |ctx| boxed(get_api_key(ctx)))
 			},
-			Endpoint { body: Some(update_body), ..Endpoint::new("updateApiKey", "/api-key/update", &["POST"], |ctx| boxed(update_api_key(ctx))) },
+			Endpoint {
+				body: Some(update_body),
+				openapi: Some(|| crate::api::openapi::metadata("api-key", "updateApiKey")),
+				..Endpoint::new("updateApiKey", "/api-key/update", &["POST"], |ctx| boxed(update_api_key(ctx)))
+			},
 			Endpoint {
 				body: Some(delete_body),
 				middleware: &[session_middleware],
+				openapi: Some(|| crate::api::openapi::metadata("api-key", "deleteApiKey")),
 				..Endpoint::new("deleteApiKey", "/api-key/delete", &["POST"], |ctx| boxed(delete_api_key(ctx)))
 			},
 			Endpoint {
 				query: Some(list_query),
 				middleware: &[session_middleware],
+				openapi: Some(|| crate::api::openapi::metadata("api-key", "listApiKeys")),
 				..Endpoint::new("listApiKeys", "/api-key/list", &["GET"], |ctx| boxed(list_api_keys(ctx)))
 			},
 			Endpoint { server_only: true, ..Endpoint::new("deleteAllExpiredApiKeys", "", &["POST"], |ctx| boxed(delete_all_expired_api_keys(ctx))) },

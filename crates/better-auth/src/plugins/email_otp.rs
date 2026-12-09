@@ -538,7 +538,11 @@ impl EmailOtp {
 }
 
 fn email_body() -> v::Schema {
-	v::object(vec![("email", v::string())])
+	v::object(vec![("email", v::describe(v::string(), "Email address to send the OTP"))])
+}
+
+fn otp_type_schema() -> v::Schema {
+	v::describe(v::Schema::Enum(OtpType::NAMES), "Type of the OTP")
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
@@ -553,17 +557,26 @@ impl Plugin for EmailOtp {
 			Endpoint {
 				operation_id: Some("sendEmailVerificationOTP"),
 				middleware: &[form_csrf],
-				body: Some(|| v::object(vec![("email", v::string()), ("type", v::Schema::Enum(OtpType::NAMES))])),
+				body: Some(|| v::object(vec![("email", v::describe(v::string(), "Email address to send the OTP")), ("type", otp_type_schema())])),
+				openapi: Some(|| crate::api::openapi::metadata("email-otp", "sendVerificationOTP")),
 				..Endpoint::new("sendVerificationOTP", "/email-otp/send-verification-otp", &["POST"], |ctx| boxed(send_verification_otp(ctx)))
 			},
 			Endpoint {
 				operation_id: Some("verifyEmailWithOTP"),
-				body: Some(|| v::object(vec![("email", v::string()), ("type", v::Schema::Enum(OtpType::NAMES)), ("otp", v::string())])),
+				body: Some(|| {
+					v::object(vec![
+						("email", v::describe(v::string(), "Email address the OTP was sent to")),
+						("type", otp_type_schema()),
+						("otp", v::describe(v::string(), "OTP to verify")),
+					])
+				}),
+				openapi: Some(|| crate::api::openapi::metadata("email-otp", "checkVerificationOTP")),
 				..Endpoint::new("checkVerificationOTP", "/email-otp/check-verification-otp", &["POST"], |ctx| boxed(check_verification_otp(ctx)))
 			},
 			Endpoint {
 				operation_id: Some("requestPasswordResetWithEmailOTP"),
 				body: Some(email_body),
+				openapi: Some(|| crate::api::openapi::metadata("email-otp", "requestPasswordResetEmailOTP")),
 				..Endpoint::new("requestPasswordResetEmailOTP", "/email-otp/request-password-reset", &["POST"], |ctx| {
 					boxed(request_password_reset(ctx))
 				})
@@ -571,11 +584,19 @@ impl Plugin for EmailOtp {
 			Endpoint {
 				operation_id: Some("forgetPasswordWithEmailOTP"),
 				body: Some(email_body),
+				openapi: Some(|| crate::api::openapi::metadata("email-otp", "forgetPasswordEmailOTP")),
 				..Endpoint::new("forgetPasswordEmailOTP", "/forget-password/email-otp", &["POST"], |ctx| boxed(forget_password(ctx)))
 			},
 			Endpoint {
 				operation_id: Some("resetPasswordWithEmailOTP"),
-				body: Some(|| v::object(vec![("email", v::string()), ("otp", v::string()), ("password", v::string())])),
+				body: Some(|| {
+					v::object(vec![
+						("email", v::describe(v::string(), "Email address to reset the password")),
+						("otp", v::describe(v::string(), "OTP sent to the email")),
+						("password", v::describe(v::string(), "New password")),
+					])
+				}),
+				openapi: Some(|| crate::api::openapi::metadata("email-otp", "resetPasswordEmailOTP")),
 				..Endpoint::new("resetPasswordEmailOTP", "/email-otp/reset-password", &["POST"], |ctx| boxed(reset_password(ctx)))
 			},
 		]

@@ -87,7 +87,7 @@ impl Provider for Microsoft {
 	fn can_refresh(&self) -> bool {
 		true
 	}
-	async fn refresh_access_token(&self, refresh_token: &str) -> Result<Tokens> {
+	async fn refresh_access_token(&self, refresh_token: &str, _ctx: &Value) -> Result<Tokens> {
 		// The scopes are sent with the request, as Microsoft expects.
 		let scope = self.0.scopes(&DEFAULT_SCOPES, &[]).join(" ");
 		util::refresh_with(&self.0, &self.endpoint("token"), refresh_token, self.token_auth(), vec![("scope".into(), scope)]).await

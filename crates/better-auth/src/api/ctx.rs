@@ -20,6 +20,10 @@ pub struct RequestInfo {
 	pub url: String,
 	pub method: String,
 	pub headers: HeaderMap,
+	/// The body as sent, for an endpoint that reads it again
+	/// (`cloneRequest`); `None` for any other endpoint and for a call
+	/// through `auth.api`.
+	pub body: Option<Arc<Vec<u8>>>,
 }
 
 pub struct Ctx {

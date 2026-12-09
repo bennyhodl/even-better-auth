@@ -19,13 +19,14 @@ pub fn email_endpoint() -> Endpoint {
 		clone_request: true,
 		body: Some(|| {
 			v::object(vec![
-				("email", v::string()),
-				("password", v::string()),
-				("callbackURL", v::optional(v::string())),
-				("rememberMe", v::optional(v::boolean())),
+				("email", v::describe(v::string(), "Email of the user")),
+				("password", v::describe(v::string(), "Password of the user")),
+				("callbackURL", v::optional(v::describe(v::string(), "Callback URL to use as a redirect for email verification"))),
+				("rememberMe", v::optional(v::describe(v::boolean(), "If this is false, the session will not be remembered. Default is `true`."))),
 			])
 		}),
 		allowed_media_types: Some(&["application/x-www-form-urlencoded", "application/json"]),
+		openapi: Some(|| crate::api::openapi::metadata("core", "signInEmail")),
 		..Endpoint::new("signInEmail", "/sign-in/email", &["POST"], |ctx| boxed(sign_in_email(ctx)))
 	}
 }
