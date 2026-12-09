@@ -282,8 +282,14 @@ pub async fn dispatch(auth: Arc<AuthContext>, endpoint: &Endpoint, input: Input)
 	let method =
 		input.method.clone().or_else(|| input.request.as_ref().map(|r| r.method.clone())).unwrap_or_else(|| endpoint.default_method().to_string());
 	let headers = input.headers.clone().or_else(|| input.request.as_ref().map(|r| r.headers.clone()));
-	let mut ctx = Ctx::new(auth.clone(), endpoint, method, headers, input);
+	dispatch_ctx(Ctx::new(auth, endpoint, method, headers, input)).await
+}
 
+/// [`dispatch`] for a context the caller prepared, such as one for another
+/// endpoint in the same request (`dispatchAuthEndpoint(endpoint, ctx)`):
+/// the plugins' hooks run around it as for any call.
+pub async fn dispatch_ctx(mut ctx: Ctx) -> Result<Output> {
+	let auth = ctx.auth.clone();
 	let (before, after) = crate::plugins::hooks(&auth);
 	for hook in &before {
 		if !hook.matcher.matches(&ctx).await.map_err(|e| {

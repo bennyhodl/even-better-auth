@@ -52,6 +52,10 @@ pub struct Ctx {
 	/// `setShouldSkipSessionRefresh`: a plugin asked this request not to
 	/// refresh the session (e.g. a server component that cannot set cookies).
 	pub skip_session_refresh: bool,
+	/// Values a plugin keeps for the rest of the request, by key
+	/// (`defineRequestState` upstream). A context for another endpoint in
+	/// the same request ([`sub`](Ctx::sub)) starts with a copy.
+	pub request_state: Map<String, Value>,
 	cookies: Option<IndexMap<String, String>>,
 	had_body: bool,
 	had_query: bool,
@@ -84,6 +88,7 @@ impl Ctx {
 			returned: None,
 			oauth_state: None,
 			skip_session_refresh: false,
+			request_state: Map::new(),
 			cookies: None,
 			had_body,
 			had_query,
@@ -112,6 +117,23 @@ impl Ctx {
 			},
 		);
 		c.scope = self.scope.clone();
+		c.request_state = self.request_state.clone();
+		c
+	}
+
+	/// A copy of this context for work that outlives a borrow of it, such as
+	/// a function lent to a host while a handler runs: the same request,
+	/// session, state and transaction; its response headers are its own.
+	pub fn fork(&self) -> Ctx {
+		let mut c = self.sub(&self.endpoint, &self.method, Some(self.query.clone()));
+		c.path = self.path.clone();
+		c.body = self.body.clone();
+		c.had_body = self.had_body;
+		c.had_query = self.had_query;
+		c.session = self.session.clone();
+		c.new_session = self.new_session.clone();
+		c.oauth_state = self.oauth_state.clone();
+		c.as_response = self.as_response;
 		c
 	}
 

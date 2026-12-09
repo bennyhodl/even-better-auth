@@ -166,6 +166,11 @@ pub struct GrantAuthorization {
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 pub trait Grant: MaybeSend + MaybeSync {
+	/// Runs with the plugin's `init`: a grant that extends another plugin
+	/// (the OAuth provider's device grant) registers itself there.
+	async fn init(&self, _ctx: &mut AuthContext) -> Result<()> {
+		Ok(())
+	}
 	/// `requestSchemaFields`: request fields accepted only with this grant.
 	fn request_schema_fields(&self) -> Vec<(String, RequestField)> {
 		vec![]
@@ -291,6 +296,13 @@ impl DeviceAuthorization {
 		&self.options
 	}
 
+	/// With `grant` in place of the one the host's options named: a grant
+	/// ported natively runs here, not on the host.
+	pub fn with_grant(mut self, grant: Arc<dyn Grant>) -> Self {
+		self.options.grant = Some(grant);
+		self
+	}
+
 	/// `ms(expiresIn)`, valid since `init`.
 	fn expires_in_ms(&self) -> i64 {
 		crate::time::duration_ms(&self.options.expires_in).unwrap_or_default() as i64
@@ -351,8 +363,12 @@ impl Plugin for DeviceAuthorization {
 		"device-authorization"
 	}
 
-	async fn init(&self, _ctx: &mut AuthContext) -> Result<()> {
-		self.validate()
+	async fn init(&self, ctx: &mut AuthContext) -> Result<()> {
+		self.validate()?;
+		match &self.options.grant {
+			Some(grant) => grant.init(ctx).await,
+			None => Ok(()),
+		}
 	}
 
 	fn endpoints(&self) -> Vec<Endpoint> {

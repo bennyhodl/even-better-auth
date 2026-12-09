@@ -92,7 +92,15 @@ fn match_path(pattern: &str, path: &str) -> Option<Map<String, Value>> {
 /// Parses the body by content type, better-call's `getBody`.
 fn parse_body(req: &HttpRequest, endpoint: &Endpoint, default_types: &[&str]) -> Result<Option<Value>> {
 	if req.body.is_empty() {
-		return Ok(None);
+		// A sent but empty form is an empty object, as `formData()` reads it;
+		// a request without a body has none.
+		let form = req
+			.headers
+			.get("content-type")
+			.and_then(|v| v.to_str().ok())
+			.is_some_and(|t| t.to_lowercase().contains("application/x-www-form-urlencoded"));
+		let sends_body = !matches!(req.method.as_str(), "GET" | "HEAD");
+		return Ok((form && sends_body).then(|| Value::Object(Map::new())));
 	}
 	let content_type = req.headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
 	let lower = content_type.to_lowercase();

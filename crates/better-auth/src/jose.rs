@@ -222,6 +222,16 @@ pub fn sign(alg: &str, private_jwk: &Value, input: &[u8]) -> Result<Vec<u8>> {
 			};
 			sig.map_err(|e| bad(&e))
 		}
+		"HS256" | "HS384" | "HS512" => {
+			use hmac::Mac;
+			let k = field(private_jwk, "k")?;
+			let mac = match alg {
+				"HS256" => hmac::Hmac::<sha2::Sha256>::new_from_slice(&k).map(|m| m.chain_update(input).finalize().into_bytes().to_vec()),
+				"HS384" => hmac::Hmac::<sha2::Sha384>::new_from_slice(&k).map(|m| m.chain_update(input).finalize().into_bytes().to_vec()),
+				_ => hmac::Hmac::<sha2::Sha512>::new_from_slice(&k).map(|m| m.chain_update(input).finalize().into_bytes().to_vec()),
+			};
+			mac.map_err(|e| bad(&e))
+		}
 		_ => Err(unsupported(alg)),
 	}
 }
