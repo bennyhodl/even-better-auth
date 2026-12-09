@@ -17,7 +17,7 @@ import {
 	runWithRequestState,
 	tryGetCurrentAuthEndpointContext,
 } from "upstream:@better-auth/core/context";
-import { setOAuthState } from "../../upstream/better-auth/packages/better-auth/src/api/state/oauth";
+import { getOAuthServerContext, setOAuthState } from "../../upstream/better-auth/packages/better-auth/src/api/state/oauth";
 import {
 	getShouldSkipSessionRefresh,
 	setShouldSkipSessionRefresh,
@@ -31,7 +31,7 @@ import {
 } from "../../upstream/better-auth/packages/better-auth/src/api/routes/session";
 import { rust } from "./helpers";
 import { schemaDoc } from "./schema-doc";
-import { Auth, coreEndpoints, touch } from "./wasm";
+import { Auth, callLent, coreEndpoints, jsError, touch } from "./wasm";
 
 /** better-call's `kAPIErrorHeaderSymbol`: an APIError's accumulated headers. */
 const kAPIErrorHeaderSymbol = Symbol.for("better-call:api-error-headers");
@@ -109,7 +109,8 @@ function toHeaders(pairs: [string, string][] | undefined): Headers {
 
 /**
  * Rust passes tagged values to callbacks: `{$request}` becomes a Request,
- * `{$ctx}` an endpoint-context-like object; dates are revived.
+ * `{$ctx}` an endpoint-context-like object, `{$headers}` a Headers,
+ * `{$url}` a URL and `{$lent}` a function of Rust's; dates are revived.
  */
 /**
  * Runs `tokenEndpointAuth.customizeRequest` on Rust's `$tokenRequest`: a live
@@ -158,7 +159,10 @@ export function fromRust(value: unknown, makeContext?: ContextFactory): any {
 	if (value && typeof value === "object") {
 		const o = value as Record<string, any>;
 		if ("$undefined" in o) return undefined;
+		if ("$headers" in o) return toHeaders(o.$headers);
+		if ("$url" in o) return new URL(o.$url);
 		if ("$ref" in o && refs.has(o.$ref)) return refs.get(o.$ref);
+		if ("$lent" in o) return lentFunction(o.$lent);
 		if ("$request" in o) {
 			const r = o.$request;
 			return new Request(r.url, { method: r.method, headers: toHeaders(r.headers) });
@@ -183,6 +187,25 @@ export function fromRust(value: unknown, makeContext?: ContextFactory): any {
 		return out;
 	}
 	return reviveDates(value);
+}
+
+/**
+ * A Rust function lent to a callback while it runs (the OAuth provider's
+ * issuance for a grant handler): its errors are thrown as the APIErrors
+ * they are.
+ */
+function lentFunction(id: number) {
+	return async (...args: unknown[]) => {
+		let raw: string;
+		try {
+			raw = await callLent(id, toRust(args));
+		} catch (e: any) {
+			if (e?.__json) throw apiErrorFrom(JSON.parse(e.__json));
+			if (e?.__thrown !== undefined) throw unstash(e);
+			throw jsError(e);
+		}
+		return fromRust(JSON.parse(raw));
+	};
 }
 
 /** JSON for Rust: dates to ISO strings, Headers to pairs, `undefined` dropped. */
@@ -249,24 +272,29 @@ async function responseEnvelope(value: unknown) {
  * Runs `fn` in a request state seeded from Rust's (`oauthState`,
  * `skipSessionRefresh`); returns its result and the refresh flag it left.
  */
-async function inRequestState<T>(view: any, fn: () => Promise<T>): Promise<{ out: T; skipSessionRefresh: boolean }> {
+async function inRequestState<T>(
+	view: any,
+	fn: () => Promise<T>,
+): Promise<{ out: T; skipSessionRefresh: boolean; oauthServerContext?: Record<string, unknown> }> {
 	return runWithRequestState(new WeakMap(), async () => {
 		if (view.oauthState) await setOAuthState(reviveDates(view.oauthState));
 		if (view.skipSessionRefresh) await setShouldSkipSessionRefresh(true);
 		const out = await fn();
-		return { out, skipSessionRefresh: !!(await getShouldSkipSessionRefresh()) };
+		// What `addOAuthServerContext` added, for Rust's state generation.
+		const oauthServerContext = (await getOAuthServerContext()) ?? undefined;
+		return { out, skipSessionRefresh: !!(await getShouldSkipSessionRefresh()), oauthServerContext };
 	});
 }
 
 /** Runs a JS endpoint, answering with Rust's reply envelope. */
 function endpointInvoker(endpoint: any, makeContext: ContextFactory) {
 	return async (view: any) => {
-		const { out, skipSessionRefresh } = await inRequestState(view, () => endpoint(callInput(view, makeContext)));
+		const { out, skipSessionRefresh, oauthServerContext } = await inRequestState(view, () => endpoint(callInput(view, makeContext)));
 		const headers = out?.headers ? [...new Headers(out.headers).entries()] : [];
 		if (out?.response instanceof Response) {
-			return { kind: "raw", response: await responseEnvelope(out.response), headers, skipSessionRefresh };
+			return { kind: "raw", response: await responseEnvelope(out.response), headers, skipSessionRefresh, oauthServerContext };
 		}
-		return { kind: "json", value: out?.response ?? null, headers, status: out?.status, skipSessionRefresh };
+		return { kind: "json", value: out?.response ?? null, headers, status: out?.status, skipSessionRefresh, oauthServerContext };
 	};
 }
 
@@ -275,22 +303,22 @@ function hookInvoker(middleware: any, makeContext: ContextFactory) {
 	return async (view: any) => {
 		const state = await inRequestState(view, () => middleware(callInput(view, makeContext)));
 		const out = state.out;
-		const skipSessionRefresh = state.skipSessionRefresh;
+		const { skipSessionRefresh, oauthServerContext } = state;
 		const headers = out?.headers ? [...new Headers(out.headers).entries()] : [];
 		const response = out?.response;
 		if (response instanceof Response) {
-			return { kind: "raw", response: await responseEnvelope(response), headers, skipSessionRefresh };
+			return { kind: "raw", response: await responseEnvelope(response), headers, skipSessionRefresh, oauthServerContext };
 		}
 		if (response && typeof response === "object" && "context" in response && typeof response.context === "object") {
 			const context = { ...response.context };
 			if (context.headers instanceof Headers) context.headers = [...context.headers.entries()];
-			return { kind: "context", context, headers, skipSessionRefresh };
+			return { kind: "context", context, headers, skipSessionRefresh, oauthServerContext };
 		}
 		if (response !== undefined && response !== null && typeof response === "object") {
-			return { kind: "json", value: response, headers, skipSessionRefresh };
+			return { kind: "json", value: response, headers, skipSessionRefresh, oauthServerContext };
 		}
-		if (response !== undefined) return { kind: "json", value: response, headers, skipSessionRefresh };
-		return { kind: "continue", headers, skipSessionRefresh };
+		if (response !== undefined) return { kind: "json", value: response, headers, skipSessionRefresh, oauthServerContext };
+		return { kind: "continue", headers, skipSessionRefresh, oauthServerContext };
 	};
 }
 
@@ -302,7 +330,7 @@ function hookInvoker(middleware: any, makeContext: ContextFactory) {
  */
 function encodeOptions(options: Record<string, unknown>, registry: Registry, makeContext: ContextFactory): unknown {
 	let next = 1;
-	const seen = new WeakSet<object>();
+	const ancestors = new WeakSet<object>();
 	const register = (fn: (...args: any[]) => any) => {
 		const id = next++;
 		registry.set(id, fn);
@@ -347,20 +375,24 @@ function encodeOptions(options: Record<string, unknown>, registry: Registry, mak
 			: undefined;
 	const walk = (v: unknown, key: string): unknown => {
 		if (typeof v === "function") return register(v as (...a: any[]) => any);
+		// A Set stays live on the host: Rust asks it through its `has`.
+		if (v instanceof Set) return register((x: unknown) => v.has(x));
 		if (isStandardSchema(v)) return validator(v);
 		if (v instanceof Date) return v.toISOString();
 		if (Array.isArray(v)) return v.map((x) => walk(x, key));
 		if (v && typeof v === "object") {
-			if (seen.has(v)) return undefined;
-			seen.add(v);
+			// A cycle ends here; an object shared by two places is copied twice.
+			if (ancestors.has(v)) return undefined;
 			const proto = Object.getPrototypeOf(v);
 			if (proto !== Object.prototype && proto !== null) return undefined;
+			ancestors.add(v);
 			const out: Record<string, unknown> = {};
 			for (const [k, x] of Object.entries(v)) {
 				if (key === "" && k === "database") continue;
 				const w = walk(x, k);
 				if (w !== undefined) out[k] = w;
 			}
+			ancestors.delete(v);
 			return out;
 		}
 		return v;
@@ -550,9 +582,17 @@ export async function rustFetch(requestJson: string) {
 	// What upstream fetches with the platform `fetch` (jose's
 	// `createRemoteJWKSet`), not better-fetch.
 	if (r.plainFetch) {
-		const response = await fetch(r.url, { method: r.method, headers: Object.fromEntries(r.headers) });
+		const response = await fetch(r.url, {
+			method: r.method,
+			headers: Object.fromEntries(r.headers),
+			...(body !== undefined ? { body: typeof body === "string" || body instanceof URLSearchParams ? body : JSON.stringify(body) } : {}),
+			...(r.manualRedirects ? { redirect: "manual" } : {}),
+			...(r.timeoutMs ? { signal: AbortSignal.timeout(r.timeoutMs) } : {}),
+		});
 		if (!response.ok) return toRust({ error: { status: response.status, statusText: response.statusText } });
-		return toRust({ data: await response.json() });
+		// An empty body (a back-channel logout's 204) is no data.
+		const text = await response.text();
+		return toRust({ data: text ? JSON.parse(text) : null });
 	}
 	// A redirect not followed: refused, or (`manualRedirects`) handed back
 	// with its `Location` for Rust to follow.
@@ -824,6 +864,18 @@ export function createBetterAuth(options: any, variant: Variant) {
 					const result = store !== undefined && db.store(store)
 						? await (await getCurrentDBAdapterAsyncLocalStorage()).run(db.store(store), () => fn(...args))
 						: await fn(...args);
+					// A transport's `Response` (an OAuth client discovery's
+					// `fetchClientMetadataResource`), read for Rust.
+					if (result instanceof Response) {
+						return toRust({
+							$response: {
+								status: result.status,
+								headers: [...result.headers.entries()],
+								body: await result.text(),
+								redirected: result.redirected,
+							},
+						});
+					}
 					return result === undefined ? "" : toRust(result);
 				} catch (e: any) {
 					if (isAPIError(e)) {
@@ -1028,6 +1080,16 @@ export function createBetterAuth(options: any, variant: Variant) {
 		const context = facade(built);
 		let opts = options;
 		let adapter = built.adapter;
+		// A JS init may extend a plugin Rust runs by changing its options
+		// (`extendOAuthProvider` adds to the provider's `extensions`): the
+		// server is then rebuilt to read them.
+		const optionEntries = (p: any) => Object.entries(p?.options && typeof p.options === "object" ? p.options : {});
+		const before = new Map((options.plugins ?? []).filter((p: any) => complete.has(p?.id)).map((p: any) => [p, optionEntries(p)]));
+		const optionsChanged = () =>
+			[...before].some(([p, entries]) => {
+				const now = optionEntries(p);
+				return now.length !== entries.length || now.some(([k, v], i) => entries[i]?.[0] !== k || entries[i]?.[1] !== v);
+			});
 		let changed = false;
 		let hosts: any[] = [];
 		const overrides: Record<string, unknown> = {};
@@ -1053,6 +1115,7 @@ export function createBetterAuth(options: any, variant: Variant) {
 				changed = true;
 			}
 		}
+		if (optionsChanged()) changed = true;
 		if (!changed) return built;
 		if (pluginOrigins.length) {
 			const sources = [...(opts.trustedOrigins ? [opts.trustedOrigins] : []), ...pluginOrigins];

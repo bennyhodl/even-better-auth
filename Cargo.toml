@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/better-auth", "crates/better-auth-macros", "crates/better-auth-nostr", "crates/better-auth-wasm"]
+members = ["crates/better-auth", "crates/better-auth-macros", "crates/better-auth-nostr", "crates/better-auth-oauth-provider", "crates/better-auth-wasm"]
 
 [workspace.package]
 edition = "2024"

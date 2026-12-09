@@ -344,12 +344,12 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 					),
 				])
 			}),
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"description": "Create an organization",
 					"responses": success("Success", organization_ref("The organization that was created")),
 				})
-			}),
+			})),
 			..Endpoint::new("createOrganization", "/organization/create", &["POST"], |ctx| boxed(create_organization(ctx)))
 		},
 		Endpoint {
@@ -363,23 +363,23 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 				])
 			}),
 			require_headers: true,
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"description": "Update an organization",
 					"responses": success("Success", organization_ref("The updated organization")),
 				})
-			}),
+			})),
 			..Endpoint::new("updateOrganization", "/organization/update", &["POST"], |ctx| boxed(update_organization(ctx)))
 		},
 		Endpoint {
 			body: Some(|| v::object(vec![("organizationId", v::describe(v::string(), "The organization id to delete"))])),
 			require_headers: true,
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"description": "Delete an organization",
 					"responses": success("Success", json!({ "type": "string", "description": "The organization id that was deleted" })),
 				})
-			}),
+			})),
 			..Endpoint::new("deleteOrganization", "/organization/delete", &["POST"], |ctx| boxed(delete_organization(ctx)))
 		},
 		Endpoint {
@@ -404,13 +404,13 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			}),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"operationId": "setActiveOrganization",
 					"description": "Set the active organization",
 					"responses": success("Success", organization_ref("The organization")),
 				})
-			}),
+			})),
 			..Endpoint::new("setActiveOrganization", "/organization/set-active", &["POST"], |ctx| boxed(set_active_organization(ctx)))
 		},
 		Endpoint {
@@ -418,13 +418,13 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			query: Some(|| v::optional(v::object(organization_query()))),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"operationId": "getOrganization",
 					"description": "Get the organization metadata",
 					"responses": success("Success", organization_ref("The organization")),
 				})
-			}),
+			})),
 			..Endpoint::new("getOrganization", "/organization/get-organization", &["GET"], |ctx| boxed(get_organization(ctx)))
 		},
 		Endpoint {
@@ -442,24 +442,24 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			}),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"operationId": "getFullOrganization",
 					"description": "Get the full organization",
 					"responses": success("Success", organization_ref("The organization")),
 				})
-			}),
+			})),
 			..Endpoint::new("getFullOrganization", "/organization/get-full-organization", &["GET"], |ctx| boxed(get_full_organization(ctx)))
 		},
 		Endpoint {
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"description": "List all organizations",
 					"responses": success("Success", json!({ "type": "array", "items": { "$ref": "#/components/schemas/Organization" } })),
 				})
-			}),
+			})),
 			..Endpoint::new("listOrganizations", "/organization/list", &["GET"], |ctx| boxed(list_organizations(ctx)))
 		},
 		Endpoint {

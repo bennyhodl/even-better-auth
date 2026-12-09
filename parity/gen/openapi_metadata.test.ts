@@ -17,6 +17,7 @@ import { getEndpoints } from "../../upstream/better-auth/packages/better-auth/sr
 import { emailOTP } from "../../upstream/better-auth/packages/better-auth/src/plugins/email-otp";
 import { jwt } from "../../upstream/better-auth/packages/better-auth/src/plugins/jwt";
 import { multiSession } from "../../upstream/better-auth/packages/better-auth/src/plugins/multi-session";
+import { oauthProvider } from "../../upstream/better-auth/packages/oauth-provider/src/oauth";
 
 const target = path.resolve(import.meta.dirname, "../../crates/better-auth/src/api/openapi.json");
 
@@ -26,7 +27,13 @@ function metadata(endpoints: Record<string, any>) {
 }
 
 it("writes the metadata", () => {
-	const plugins = [emailOTP({ sendVerificationOTP: async () => {} }), jwt(), multiSession(), apiKey()];
+	const plugins = [
+		emailOTP({ sendVerificationOTP: async () => {} }),
+		jwt(),
+		multiSession(),
+		apiKey(),
+		oauthProvider({ loginPage: "/login", consentPage: "/consent" }),
+	];
 	const table = {
 		core: metadata(getEndpoints({} as any, { plugins: [] } as any).api),
 		...Object.fromEntries(plugins.map((plugin: any) => [plugin.id, metadata(plugin.endpoints)])),

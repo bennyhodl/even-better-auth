@@ -1,0 +1,28 @@
+[package]
+name = "better-auth-oauth-provider"
+version = "0.1.0"
+description = "OAuth 2.1 and OpenID Connect provider for the better-auth crate: a Rust port of @better-auth/oauth-provider, with the same endpoints and tables."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+keywords = ["auth", "oauth", "oidc", "better-auth", "authorization-server"]
+categories = ["authentication", "web-programming"]
+
+[dependencies]
+better-auth = { path = "../better-auth" }
+async-trait = "0.1"
+http = "1"
+indexmap = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+url = "2"
+
+[dev-dependencies]
+better-auth = { path = "../better-auth", features = ["sqlx-sqlite", "tower"] }
+bytes = "1"
+http-body-util = "0.1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower-service = "0.3"

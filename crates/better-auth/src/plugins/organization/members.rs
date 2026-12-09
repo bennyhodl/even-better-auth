@@ -354,7 +354,9 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 					("teamId", v::optional(v::describe(v::string(), "An optional team ID to add the member to. Eg: \"team-id\""))),
 				])
 			}),
-			openapi: Some(|| json!({ "operationId": "addOrganizationMember", "description": "Add a member to an organization" })),
+			openapi: Some(crate::api::OpenApi::new(
+				|| json!({ "operationId": "addOrganizationMember", "description": "Add a member to an organization" }),
+			)),
 			..Endpoint::new("addMember", "", &["POST"], |ctx| boxed(add_member(ctx)))
 		},
 		Endpoint {
@@ -372,9 +374,9 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			}),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(
+			openapi: Some(crate::api::OpenApi::new(
 				|| json!({ "description": "Remove a member from an organization", "responses": success("Success", wrapped_member_response()) }),
-			),
+			)),
 			..Endpoint::new("removeMember", "/organization/remove-member", &["POST"], |ctx| boxed(remove_member(ctx)))
 		},
 		Endpoint {
@@ -400,21 +402,21 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
 			}),
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(|| {
+			openapi: Some(crate::api::OpenApi::new(|| {
 				json!({
 					"operationId": "updateOrganizationMemberRole",
 					"description": "Update the role of a member in an organization",
 					"responses": success("Success", wrapped_member_response()),
 				})
-			}),
+			})),
 			..Endpoint::new("updateMemberRole", "/organization/update-member-role", &["POST"], |ctx| boxed(update_member_role(ctx)))
 		},
 		Endpoint {
 			require_headers: true,
 			middleware: &[session_middleware],
-			openapi: Some(
+			openapi: Some(crate::api::OpenApi::new(
 				|| json!({ "description": "Get the member details of the active organization", "responses": success("Success", member_response()) }),
-			),
+			)),
 			..Endpoint::new("getActiveMember", "/organization/get-active-member", &["GET"], |ctx| boxed(get_active_member(ctx)))
 		},
 		Endpoint {

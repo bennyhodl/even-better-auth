@@ -109,7 +109,8 @@ impl From<&Schema> for SchemaDoc {
 				SchemaDoc { optin: optional.then(|| "optional".to_string()), options, ..SchemaDoc::of("union") }
 			}
 			// A check is a clone of the schema it checks, description included.
-			Schema::Refine(inner, _) => inner.as_ref().into(),
+			Schema::Refine(inner, _) | Schema::Trimmed(inner) => inner.as_ref().into(),
+			Schema::Never(_) => SchemaDoc::of("never"),
 			Schema::Described(inner, description) => SchemaDoc { description: Some(description.to_string()), ..inner.as_ref().into() },
 		}
 	}

@@ -77,12 +77,44 @@ pub struct Endpoint {
 	/// `metadata.openapi` upstream, as that JSON: `operationId`,
 	/// `description`, `tags`, `parameters`, `requestBody`, `responses`. The
 	/// open-api plugin documents the endpoint from it and from the schemas.
-	pub openapi: Option<fn() -> Value>,
+	pub openapi: Option<OpenApi>,
+	/// better-call's `onValidationError`: the error a body or query that
+	/// fails its schema throws, in place of `VALIDATION_ERROR`.
+	pub on_validation_error: Option<fn(&[validation::Issue]) -> Error>,
 	pub middleware: &'static [Middleware],
 	pub handler: Handler,
 	/// Set for endpoints implemented outside Rust; `handler` is then
 	/// [`external::handler`].
 	pub external: Option<Arc<external::ExternalEndpoint>>,
+}
+
+/// An endpoint's `metadata.openapi`, made when the open-api plugin documents
+/// the endpoint. A function rather than a value: most endpoints read theirs
+/// from upstream's table, and a plugin's may depend on how it was built (the
+/// device-authorization grant's request fields).
+#[derive(Clone)]
+pub struct OpenApi(Arc<crate::dyn_send_sync!(Fn() -> Value)>);
+
+impl OpenApi {
+	pub fn new(f: impl Fn() -> Value + crate::runtime::MaybeSend + crate::runtime::MaybeSync + 'static) -> Self {
+		OpenApi(Arc::new(f))
+	}
+
+	/// Upstream's `metadata.openapi` of endpoint `key`, which `owner` (`core`
+	/// or a plugin's id) has.
+	pub fn upstream(owner: &'static str, key: &'static str) -> Self {
+		OpenApi::new(move || openapi::metadata(owner, key))
+	}
+
+	pub fn get(&self) -> Value {
+		(self.0)()
+	}
+}
+
+impl std::fmt::Debug for OpenApi {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.write_str("OpenApi")
+	}
 }
 
 impl Endpoint {
@@ -102,6 +134,7 @@ impl Endpoint {
 			no_store: false,
 			allowed_media_types: None,
 			openapi: None,
+			on_validation_error: None,
 			middleware: &[],
 			handler,
 			external: None,
@@ -278,8 +311,14 @@ pub async fn dispatch(auth: Arc<AuthContext>, endpoint: &Endpoint, input: Input)
 	let method =
 		input.method.clone().or_else(|| input.request.as_ref().map(|r| r.method.clone())).unwrap_or_else(|| endpoint.default_method().to_string());
 	let headers = input.headers.clone().or_else(|| input.request.as_ref().map(|r| r.headers.clone()));
-	let mut ctx = Ctx::new(auth.clone(), endpoint, method, headers, input);
+	dispatch_ctx(Ctx::new(auth, endpoint, method, headers, input)).await
+}
 
+/// [`dispatch`] for a context the caller prepared, such as one for another
+/// endpoint in the same request (`dispatchAuthEndpoint(endpoint, ctx)`):
+/// the plugins' hooks run around it as for any call.
+pub async fn dispatch_ctx(mut ctx: Ctx) -> Result<Output> {
+	let auth = ctx.auth.clone();
 	let (before, after) = crate::plugins::hooks(&auth);
 	for hook in &before {
 		if !hook.matcher.matches(&ctx).await.map_err(|e| {
@@ -351,16 +390,20 @@ pub(crate) async fn run_endpoint(ctx: &mut Ctx) -> Result<Reply> {
 			}
 		}
 	}
+	let failed = |issues: Vec<validation::Issue>, validating: &str| match endpoint.on_validation_error {
+		Some(on_error) => on_error(&issues),
+		None => validation_error(&validation::format_issues(&issues, validating)),
+	};
 	if let Some(schema) = endpoint.body {
 		match validation::validate(&schema(), ctx.body_opt()) {
 			Ok(v) => ctx.body = v.unwrap_or(Value::Null),
-			Err(issues) => return Err(validation_error(&validation::format_issues(&issues, "body"))),
+			Err(issues) => return Err(failed(issues, "body")),
 		}
 	}
 	if let Some(schema) = endpoint.query {
 		match validation::validate(&schema(), ctx.query_opt()) {
 			Ok(v) => ctx.query = v.unwrap_or(Value::Null),
-			Err(issues) => return Err(validation_error(&validation::format_issues(&issues, "query"))),
+			Err(issues) => return Err(failed(issues, "query")),
 		}
 	}
 	if endpoint.require_headers && ctx.headers.is_none() {

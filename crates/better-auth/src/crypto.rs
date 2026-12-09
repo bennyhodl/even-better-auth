@@ -25,6 +25,11 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 	Sha256::digest(data).into()
 }
 
+/// `constantTimeEqual`: compares without leaking where the strings differ.
+pub fn constant_time_eq(a: &str, b: &str) -> bool {
+	a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 /// `makeSignature`: base64 (padded) HMAC-SHA256.
 pub fn make_signature(value: &str, secret: &str) -> String {
 	STANDARD.encode(hmac_sha256(secret.as_bytes(), value.as_bytes()))

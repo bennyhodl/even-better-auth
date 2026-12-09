@@ -104,3 +104,42 @@ pub fn resolve_all(v: &Value) -> std::collections::HashMap<u64, Callback> {
 	walk(v, &mut out);
 	out
 }
+
+/// A Rust function lent to the host for as long as this value lives: in
+/// JSON a host callback receives it as `{"$lent": id}`, which the host calls
+/// back through [`call_lent`]. A grant handler written in JavaScript reaches
+/// the provider's issuance this way.
+pub struct Lent {
+	id: u64,
+}
+
+thread_local! {
+	/// Lent functions, on the thread of the host they are lent to.
+	static LENT: RefCell<std::collections::HashMap<u64, Callback>> = RefCell::new(std::collections::HashMap::new());
+}
+
+impl Lent {
+	pub fn new(f: Callback) -> Lent {
+		static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+		let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+		LENT.with(|lent| lent.borrow_mut().insert(id, f));
+		Lent { id }
+	}
+
+	/// The value a host callback receives in its place.
+	pub fn handle(&self) -> Value {
+		serde_json::json!({ "$lent": self.id })
+	}
+}
+
+impl Drop for Lent {
+	fn drop(&mut self) {
+		let _ = LENT.try_with(|lent| lent.borrow_mut().remove(&self.id));
+	}
+}
+
+/// Calls the function lent as `id`, while it is lent.
+pub fn call_lent(id: u64, args: Vec<Value>) -> Option<BoxFuture<'static, Result<Value>>> {
+	let f = LENT.with(|lent| lent.borrow().get(&id).cloned())?;
+	Some(f.call(args))
+}

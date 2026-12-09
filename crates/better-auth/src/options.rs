@@ -206,6 +206,24 @@ impl<'de> Deserialize<'de> for PluginOptions {
 	}
 }
 
+/// `mergeSchema`: a plugin's tables with the `modelName` and column names
+/// of `options.schema` laid over them. Tables and fields the plugin doesn't
+/// declare are ignored.
+pub fn merge_schema(mut tables: IndexMap<String, PluginTable>, overrides: &IndexMap<String, TableOptions>) -> IndexMap<String, PluginTable> {
+	for (name, over) in overrides {
+		let Some(table) = tables.get_mut(name) else { continue };
+		if let Some(model_name) = over.model_name.as_ref().filter(|m| !m.is_empty()) {
+			table.model_name = Some(model_name.clone());
+		}
+		for (field, column) in &over.fields {
+			if let Some(attribute) = table.fields.get_mut(field).filter(|_| !column.is_empty()) {
+				attribute.field_name = Some(column.clone());
+			}
+		}
+	}
+	tables
+}
+
 /// `modelName`, `fields` and `additionalFields`, shared by every table.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

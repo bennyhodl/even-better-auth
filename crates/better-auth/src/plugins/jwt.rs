@@ -430,8 +430,9 @@ fn static_base_url(auth: &AuthContext) -> String {
 	}
 }
 
-/// `toExpJWT`.
-fn to_exp(expiration: &Value, iat: i64) -> Result<i64> {
+/// `toExpJWT`: an expiration as seconds since the epoch, from seconds since
+/// the epoch, a time string counted from `iat`, or a date.
+pub fn to_exp_jwt(expiration: &Value, iat: i64) -> Result<i64> {
 	Ok(match expiration {
 		Value::Number(n) => n.as_f64().unwrap_or_default() as i64,
 		Value::String(s) => match crate::time::duration_secs(s) {
@@ -449,7 +450,7 @@ pub async fn sign_jwt(keys: &Keys<'_>, request: SignRequest) -> Result<String> {
 	let mut payload = request.payload;
 	let now = now_ms() / 1000;
 	let iat = payload.get("iat").and_then(Value::as_f64).map(|v| v as i64);
-	let default_exp = to_exp(options.jwt.expiration_time.as_ref().unwrap_or(&json!("15m")), iat.unwrap_or(now))?;
+	let default_exp = to_exp_jwt(options.jwt.expiration_time.as_ref().unwrap_or(&json!("15m")), iat.unwrap_or(now))?;
 	let exp = payload.get("exp").cloned().filter(|v| !v.is_null()).unwrap_or(json!(default_exp));
 	let base = static_base_url(keys.auth);
 	let iss =
@@ -809,14 +810,14 @@ impl Plugin for Jwt {
 			Endpoint {
 				path: self.config.jwks_path().to_string().into(),
 				operation_id: Some("getJSONWebKeySet"),
-				openapi: Some(|| crate::api::openapi::metadata("jwt", "getJwks")),
+				openapi: Some(crate::api::OpenApi::upstream("jwt", "getJwks")),
 				..Endpoint::new("getJwks", "/jwks", &["GET"], |ctx| boxed(get_jwks(ctx)))
 			},
 			Endpoint {
 				require_headers: true,
 				middleware: &[session_middleware],
 				operation_id: Some("getJSONWebToken"),
-				openapi: Some(|| crate::api::openapi::metadata("jwt", "getToken")),
+				openapi: Some(crate::api::OpenApi::upstream("jwt", "getToken")),
 				..Endpoint::new("getToken", "/token", &["GET"], |ctx| boxed(get_token(ctx)))
 			},
 			Endpoint { server_only: true, body: Some(sign_body), ..Endpoint::new("signJWT", "", &["POST"], |ctx| boxed(sign_endpoint(ctx))) },

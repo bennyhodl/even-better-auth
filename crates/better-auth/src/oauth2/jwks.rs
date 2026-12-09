@@ -353,9 +353,19 @@ fn select_key<'a>(keys: &'a [Value], alg: &str, kid: Option<&str>) -> std::resul
 	Ok(key)
 }
 
-/// `jwtVerify(token, createLocalJWKSet(jwks), opts)`: verifies `token`
-/// against `jwks` and checks its claims.
-pub fn verify_with_jwks(token: &str, jwks: &Value, opts: &VerifyOptions) -> std::result::Result<Verified, VerifyError> {
+/// A signature that verified: `compactVerify`'s result, the payload as
+/// signed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompactVerified {
+	pub payload: Vec<u8>,
+	pub protected_header: Map<String, Value>,
+	/// `b64: false`: the payload was signed unencoded.
+	unencoded_payload: bool,
+}
+
+/// `compactVerify(token, createLocalJWKSet(jwks), { algorithms })`: the
+/// signature of `token` against `jwks`, and nothing about its claims.
+pub fn compact_verify(token: &str, jwks: &Value, algorithms: &[String]) -> std::result::Result<CompactVerified, VerifyError> {
 	let invalid = |m: &str| VerifyError::Invalid(m.into());
 	let keys = jwks
 		.get("keys")
@@ -396,7 +406,7 @@ pub fn verify_with_jwks(token: &str, jwks: &Value, opts: &VerifyOptions) -> std:
 		.and_then(Value::as_str)
 		.filter(|a| !a.is_empty())
 		.ok_or_else(|| invalid("JWS \"alg\" (Algorithm) Header Parameter missing or invalid"))?;
-	if !opts.algorithms.is_empty() && !opts.algorithms.iter().any(|a| a == alg) {
+	if !algorithms.is_empty() && !algorithms.iter().any(|a| a == alg) {
 		return Err(VerifyError::AlgNotAllowed);
 	}
 	let key = select_key(keys, alg, header.get("kid").and_then(Value::as_str))?;
@@ -404,11 +414,23 @@ pub fn verify_with_jwks(token: &str, jwks: &Value, opts: &VerifyOptions) -> std:
 	if !verify_with_jwk(alg, key, format!("{}.{}", parts[0], parts[1]).as_bytes(), &signature) {
 		return Err(VerifyError::SignatureFailed);
 	}
-	if unencoded_payload {
+	let payload = if unencoded_payload {
+		parts[1].as_bytes().to_vec()
+	} else {
+		b64(parts[1]).ok_or_else(|| invalid("Failed to base64url decode the payload"))?
+	};
+	Ok(CompactVerified { payload, protected_header: header, unencoded_payload })
+}
+
+/// `jwtVerify(token, createLocalJWKSet(jwks), opts)`: verifies `token`
+/// against `jwks` and checks its claims.
+pub fn verify_with_jwks(token: &str, jwks: &Value, opts: &VerifyOptions) -> std::result::Result<Verified, VerifyError> {
+	let verified = compact_verify(token, jwks, &opts.algorithms)?;
+	if verified.unencoded_payload {
 		return Err(VerifyError::InvalidJwt("JWTs MUST NOT use unencoded payload".into()));
 	}
-	let payload = b64(parts[1]).ok_or_else(|| invalid("Failed to base64url decode the payload"))?;
-	let Ok(Value::Object(payload)) = serde_json::from_slice::<Value>(&payload) else {
+	let header = verified.protected_header;
+	let Ok(Value::Object(payload)) = serde_json::from_slice::<Value>(&verified.payload) else {
 		return Err(VerifyError::InvalidJwt("JWT Claims Set must be a top-level JSON object".into()));
 	};
 	if let Some(typ) = opts.typ.as_deref().filter(|t| !t.is_empty())

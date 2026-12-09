@@ -1531,31 +1531,31 @@ impl Plugin for ApiKeyPlugin {
 		vec![
 			Endpoint {
 				body: Some(create_body),
-				openapi: Some(|| crate::api::openapi::metadata("api-key", "createApiKey")),
+				openapi: Some(crate::api::OpenApi::upstream("api-key", "createApiKey")),
 				..Endpoint::new("createApiKey", "/api-key/create", &["POST"], |ctx| boxed(create_api_key(ctx)))
 			},
 			Endpoint { server_only: true, body: Some(verify_body), ..Endpoint::new("verifyApiKey", "", &["POST"], |ctx| boxed(verify_api_key(ctx))) },
 			Endpoint {
 				query: Some(get_query),
 				middleware: &[session_middleware],
-				openapi: Some(|| crate::api::openapi::metadata("api-key", "getApiKey")),
+				openapi: Some(crate::api::OpenApi::upstream("api-key", "getApiKey")),
 				..Endpoint::new("getApiKey", "/api-key/get", &["GET"], |ctx| boxed(get_api_key(ctx)))
 			},
 			Endpoint {
 				body: Some(update_body),
-				openapi: Some(|| crate::api::openapi::metadata("api-key", "updateApiKey")),
+				openapi: Some(crate::api::OpenApi::upstream("api-key", "updateApiKey")),
 				..Endpoint::new("updateApiKey", "/api-key/update", &["POST"], |ctx| boxed(update_api_key(ctx)))
 			},
 			Endpoint {
 				body: Some(delete_body),
 				middleware: &[session_middleware],
-				openapi: Some(|| crate::api::openapi::metadata("api-key", "deleteApiKey")),
+				openapi: Some(crate::api::OpenApi::upstream("api-key", "deleteApiKey")),
 				..Endpoint::new("deleteApiKey", "/api-key/delete", &["POST"], |ctx| boxed(delete_api_key(ctx)))
 			},
 			Endpoint {
 				query: Some(list_query),
 				middleware: &[session_middleware],
-				openapi: Some(|| crate::api::openapi::metadata("api-key", "listApiKeys")),
+				openapi: Some(crate::api::OpenApi::upstream("api-key", "listApiKeys")),
 				..Endpoint::new("listApiKeys", "/api-key/list", &["GET"], |ctx| boxed(list_api_keys(ctx)))
 			},
 			Endpoint { server_only: true, ..Endpoint::new("deleteAllExpiredApiKeys", "", &["POST"], |ctx| boxed(delete_all_expired_api_keys(ctx))) },

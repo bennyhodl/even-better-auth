@@ -10,7 +10,7 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
 use super::SchemaDoc;
-use crate::api::Endpoint;
+use crate::api::{Endpoint, OpenApi};
 use crate::context::AuthContext;
 use crate::options::{DefaultValue, FieldAttribute, FieldType};
 
@@ -33,7 +33,7 @@ impl Documented {
 				query: external.query_doc.clone(),
 			},
 			None => Documented {
-				openapi: endpoint.openapi.map(|f| f()).unwrap_or(Value::Null),
+				openapi: endpoint.openapi.as_ref().map(OpenApi::get).unwrap_or(Value::Null),
 				body: endpoint.body.map(|f| SchemaDoc::from(&f())),
 				query: endpoint.query.map(|f| SchemaDoc::from(&f())),
 			},
@@ -213,6 +213,12 @@ fn merge_object_schemas(left: &Value, right: &Value, description: Option<&str>) 
 		}
 	}
 	Some(Value::Object(merged))
+}
+
+/// A request schema as the document shows it, for a plugin whose
+/// endpoint documents a body it validates itself.
+pub(crate) fn body_schema(schema: &crate::validation::Schema) -> Value {
+	to_schema(&SchemaDoc::from(schema))
 }
 
 /// `toOpenApiSchema`.

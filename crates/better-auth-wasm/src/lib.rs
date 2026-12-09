@@ -756,6 +756,21 @@ fn output_json(out: Output) -> Value {
 	}
 }
 
+/// Runs the host's plugin objects that a plugin crate ports, natively:
+/// nothing of their JavaScript side runs.
+fn adopt_plugin_crates(options: &mut Options) {
+	for p in &mut options.plugins {
+		if p.id == better_auth_oauth_provider::PLUGIN_ID {
+			better_auth_oauth_provider::adopt_host_plugin(p);
+		}
+		// `oauthDeviceAuthorization()`: the device-authorization plugin with
+		// the provider's grant, which the shim marks.
+		if p.id == "device-authorization" && p.rest.get("oauthProviderDeviceGrant") == Some(&Value::Bool(true)) {
+			better_auth_oauth_provider::adopt_host_device_authorization(p);
+		}
+	}
+}
+
 #[wasm_bindgen]
 impl Auth {
 	/// Builds the server from the JS options (functions replaced by
@@ -774,13 +789,14 @@ impl Auth {
 		let raw: Value = serde_json::from_str(&options_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
 		// `$hostProviders`: providers JS supplied (see `JsProvider`);
 		// `$contextOverrides`: context fields JS plugins' `init` replaced.
-		let (options, host_providers, overrides): (Options, Vec<HostProviderSpec>, ContextOverrides) =
+		let (mut options, host_providers, overrides): (Options, Vec<HostProviderSpec>, ContextOverrides) =
 			better_auth::callback::with_resolver(resolver(invoke), || -> std::result::Result<_, serde_json::Error> {
 				let hosts = raw.get("$hostProviders").cloned().map(serde_json::from_value).transpose()?.unwrap_or_default();
 				let overrides = raw.get("$contextOverrides").cloned().map(serde_json::from_value).transpose()?.unwrap_or_default();
 				Ok((serde_json::from_value::<Options>(raw)?, hosts, overrides))
 			})
 			.map_err(|e| JsValue::from_str(&format!("invalid options: {e}")))?;
+		adopt_plugin_crates(&mut options);
 		let schema_check = get("schemaCheck").ok();
 		let js_adapter = JsAdapter { call: adapter_fn, txn: txn_fn, id: adapter_id, handle: None, schema_check };
 		let adapter: Arc<dyn Adapter> = Arc::new(js_adapter.clone());
@@ -1393,6 +1409,11 @@ fn helper_call(name: &str, a: &[Value]) -> Result<Value> {
 				serde_json::from_value(a.first().cloned().unwrap_or(Value::Null)).map_err(|e| Error::internal(e.to_string()))?;
 			json!(better_auth::plugins::endpoint_conflicts(&routes))
 		}
+		// oauth-provider/resources
+		"oauthProvider.resetSeedStateForTests" => {
+			better_auth_oauth_provider::reset_seed_state_for_tests();
+			Value::Null
+		}
 		// core/env/logger
 		"shouldPublishLog" => json!(better_auth::logger::should_publish(&s0(), &arg_str(a, 1).unwrap_or_default())),
 		// core/db/database-index
@@ -1617,6 +1638,17 @@ fn private_key_jwt(v: &Value) -> better_auth::oauth2::client_assertion::PrivateK
 		algorithm: s("algorithm"),
 		expires_in: v.get("expiresIn").and_then(Value::as_i64),
 	}
+}
+
+/// Calls a Rust function lent to a JavaScript callback (`{"$lent": id}`)
+/// while that callback runs.
+#[wasm_bindgen(js_name = callLent)]
+pub async fn call_lent(id: f64, args_json: String) -> std::result::Result<String, JsValue> {
+	let args: Vec<Value> = serde_json::from_str(&args_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+	let Some(call) = better_auth::callback::call_lent(id as u64, args) else {
+		return Err(to_js(Error::internal("the lent function was returned")));
+	};
+	Ok(call.await.map_err(to_js)?.to_string())
 }
 
 /// Runs a pure helper by its upstream name with JSON arguments.

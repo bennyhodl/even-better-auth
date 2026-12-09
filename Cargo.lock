@@ -201,11 +201,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "better-auth-oauth-provider"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "better-auth",
+ "bytes",
+ "http",
+ "http-body-util",
+ "indexmap",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "tokio",
+ "tower-service",
+ "url",
+]
+
+[[package]]
 name = "better-auth-wasm"
 version = "0.1.0"
 dependencies = [
  "async-trait",
  "better-auth",
+ "better-auth-oauth-provider",
  "http",
  "indexmap",
  "js-sys",

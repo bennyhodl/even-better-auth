@@ -17,6 +17,7 @@ use crate::options::PluginOptions;
 use crate::runtime::boxed;
 use crate::{Auth, BetterAuth};
 
+pub(crate) use generator::body_schema;
 pub use generator::generate;
 pub use schema_doc::SchemaDoc;
 

@@ -54,6 +54,11 @@ pub enum Schema {
 	And(Box<Schema>, Box<Schema>),
 	/// `z.xor([...])`: exactly one option passes.
 	Xor(Vec<Schema>),
+	/// `z.never({ error })`: any value is an issue with this message.
+	Never(&'static str),
+	/// `s.trim()` on a string schema: the string is trimmed (JavaScript's
+	/// whitespace) before the schema checks it.
+	Trimmed(Box<Schema>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -96,6 +101,10 @@ pub fn array(s: Schema) -> Schema {
 pub fn describe(s: Schema, description: &'static str) -> Schema {
 	Schema::Described(Box::new(s), description)
 }
+/// `s.trim()`.
+pub fn trimmed(s: Schema) -> Schema {
+	Schema::Trimmed(Box::new(s))
+}
 /// `a.and(b)`.
 pub fn and(a: Schema, b: Schema) -> Schema {
 	Schema::And(Box::new(a), Box::new(b))
@@ -120,6 +129,27 @@ pub fn loose(fields: Vec<(&'static str, Schema)>) -> Schema {
 pub struct Issue {
 	pub path: Vec<String>,
 	pub message: String,
+	pub code: IssueCode,
+}
+
+/// zod's issue `code`, for callers that answer each kind of failure with
+/// their own error (the OAuth provider's RFC 6749 error codes).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum IssueCode {
+	/// `invalid_type`: the value is not an `expected`.
+	InvalidType { expected: &'static str },
+	/// `invalid_value`: the value is none of `values` (an enum or a literal).
+	InvalidValue { values: Vec<Value> },
+	/// Any other code: a format, a size or a refinement.
+	#[default]
+	Other,
+}
+
+impl Issue {
+	/// An issue whose code callers don't tell apart.
+	pub fn new(path: Vec<String>, message: impl Into<String>) -> Issue {
+		Issue { path, message: message.into(), code: IssueCode::Other }
+	}
 }
 
 fn type_name(v: Option<&Value>) -> &'static str {
@@ -134,8 +164,12 @@ fn type_name(v: Option<&Value>) -> &'static str {
 	}
 }
 
-fn expected(path: &[String], what: &str, v: Option<&Value>) -> Issue {
-	Issue { path: path.to_vec(), message: format!("Invalid input: expected {what}, received {}", type_name(v)) }
+fn expected(path: &[String], what: &'static str, v: Option<&Value>) -> Issue {
+	Issue {
+		path: path.to_vec(),
+		message: format!("Invalid input: expected {what}, received {}", type_name(v)),
+		code: IssueCode::InvalidType { expected: what },
+	}
 }
 
 pub fn is_email(s: &str) -> bool {
@@ -207,7 +241,7 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 				return matched.pop().flatten();
 			}
 			let message = if matched.is_empty() { "Invalid input" } else { "Invalid input: more than one option matched" };
-			issues.push(Issue { path: path.clone(), message: message.into() });
+			issues.push(Issue::new(path.clone(), message));
 			None
 		}
 		Schema::Optional(inner) => match v {
@@ -220,6 +254,14 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 		},
 		Schema::Described(inner, _) => check(inner, v, path, issues),
 		Schema::Any => v.cloned(),
+		Schema::Never(message) => {
+			issues.push(Issue { path: path.clone(), message: (*message).into(), code: IssueCode::InvalidType { expected: "never" } });
+			None
+		}
+		Schema::Trimmed(inner) => match v {
+			Some(Value::String(s)) => check(inner, Some(&Value::String(crate::js::trim(s).to_string())), path, issues),
+			_ => check(inner, v, path, issues),
+		},
 		Schema::String { min, max, format } => {
 			let Some(Value::String(s)) = v else {
 				issues.push(expected(path, "string", v));
@@ -228,22 +270,22 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 			let len = s.encode_utf16().count();
 			match format {
 				Some(Format::Email) if !is_email(s) => {
-					issues.push(Issue { path: path.clone(), message: "Invalid email address".into() });
+					issues.push(Issue::new(path.clone(), "Invalid email address"));
 				}
 				Some(Format::Url) if url::Url::parse(s).is_err() => {
-					issues.push(Issue { path: path.clone(), message: "Invalid URL".into() });
+					issues.push(Issue::new(path.clone(), "Invalid URL"));
 				}
 				_ => {}
 			}
 			if let Some(m) = min
 				&& len < *m
 			{
-				issues.push(Issue { path: path.clone(), message: format!("Too small: expected string to have >={m} characters") });
+				issues.push(Issue::new(path.clone(), format!("Too small: expected string to have >={m} characters")));
 			}
 			if let Some(m) = max
 				&& len > *m
 			{
-				issues.push(Issue { path: path.clone(), message: format!("Too big: expected string to have <={m} characters") });
+				issues.push(Issue::new(path.clone(), format!("Too big: expected string to have <={m} characters")));
 			}
 			v.cloned()
 		}
@@ -277,7 +319,11 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 					Some(if f.fract() == 0.0 && f.abs() < 9e15 { Value::from(f as i64) } else { Value::Number(n) })
 				}
 				None => {
-					issues.push(Issue { path: path.clone(), message: "Invalid input: expected number, received NaN".into() });
+					issues.push(Issue {
+						path: path.clone(),
+						message: "Invalid input: expected number, received NaN".into(),
+						code: IssueCode::InvalidType { expected: "number" },
+					});
 					None
 				}
 			}
@@ -287,7 +333,12 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 			Some(Value::String(s)) if options.contains(&s.as_str()) => v.cloned(),
 			_ => {
 				let list = options.iter().map(|o| format!("\"{o}\"")).collect::<Vec<_>>().join("|");
-				issues.push(Issue { path: path.clone(), message: format!("Invalid option: expected one of {list}") });
+				let values = options.iter().map(|o| Value::from(*o)).collect();
+				issues.push(Issue {
+					path: path.clone(),
+					message: format!("Invalid option: expected one of {list}"),
+					code: IssueCode::InvalidValue { values },
+				});
 				None
 			}
 		},
@@ -332,7 +383,8 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 		}
 		Schema::Literal(expected) => {
 			if v != Some(expected) {
-				issues.push(Issue { path: path.clone(), message: format!("Invalid input: expected {expected}") });
+				let code = IssueCode::InvalidValue { values: vec![expected.clone()] };
+				issues.push(Issue { path: path.clone(), message: format!("Invalid input: expected {expected}"), code });
 				return None;
 			}
 			v.cloned()
@@ -354,7 +406,7 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 			if !unknown.is_empty() {
 				let list = unknown.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", ");
 				let noun = if unknown.len() == 1 { "key" } else { "keys" };
-				issues.push(Issue { path: path.clone(), message: format!("Unrecognized {noun}: {list}") });
+				issues.push(Issue::new(path.clone(), format!("Unrecognized {noun}: {list}")));
 			}
 			Some(Value::Object(out))
 		}
@@ -364,7 +416,7 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 			if issues.len() == before
 				&& let Some(message) = out.as_ref().and_then(refinement)
 			{
-				issues.push(Issue { path: path.clone(), message: message.into() });
+				issues.push(Issue::new(path.clone(), message));
 				return None;
 			}
 			out
@@ -377,7 +429,7 @@ fn check(schema: &Schema, v: Option<&Value>, path: &mut Vec<String>, issues: &mu
 					return r;
 				}
 			}
-			issues.push(Issue { path: path.clone(), message: "Invalid input".into() });
+			issues.push(Issue::new(path.clone(), "Invalid input"));
 			None
 		}
 	}
@@ -398,7 +450,7 @@ fn check_record(key: Option<&Schema>, inner: &Schema, v: Option<&Value>, path: &
 			check(key, Some(&Value::String(k.clone())), path, &mut key_issues);
 		}
 		if !key_issues.is_empty() {
-			issues.push(Issue { path: path.clone(), message: "Invalid key in record".into() });
+			issues.push(Issue::new(path.clone(), "Invalid key in record"));
 		} else if let Some(x) = check(inner, Some(val), path, issues) {
 			out.insert(k.clone(), x);
 		}

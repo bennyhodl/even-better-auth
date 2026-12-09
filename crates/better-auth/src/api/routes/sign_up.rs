@@ -28,7 +28,7 @@ pub fn endpoint() -> Endpoint {
 		}),
 		clone_request: true,
 		allowed_media_types: Some(&["application/x-www-form-urlencoded", "application/json"]),
-		openapi: Some(|| crate::api::openapi::metadata("core", "signUpEmail")),
+		openapi: Some(crate::api::OpenApi::upstream("core", "signUpEmail")),
 		..Endpoint::new("signUpEmail", "/sign-up/email", &["POST"], |ctx| boxed(async move { ctx.in_transaction(|ctx| boxed(sign_up(ctx))).await }))
 	}
 }

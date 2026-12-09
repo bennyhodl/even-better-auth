@@ -146,6 +146,28 @@ pub fn id_token_nonce(provider: &dyn Provider) -> Option<String> {
 	provider.requires_id_token_nonce().then(|| random_string(32, URL_SAFE))
 }
 
+/// Where the server context of the flow being started waits for
+/// [`generate_state`] in the request state.
+const SERVER_CONTEXT_KEY: &str = "oauth.serverContext";
+
+/// `addOAuthServerContext`: attaches server-trusted values to the OAuth flow
+/// this request starts, so they survive the provider redirect. A plugin's
+/// `before` hook on a sign-in path calls it; [`generate_state`] embeds the
+/// values, and on the callback they are `serverContext` of the request's
+/// OAuth state ([`Ctx::oauth_state`]). Unlike the body's `additionalData`,
+/// a client cannot set them. Calls merge, later keys winning.
+pub fn add_oauth_server_context(ctx: &mut Ctx, values: Map<String, Value>) {
+	let mut current = ctx.request_state.get(SERVER_CONTEXT_KEY).and_then(Value::as_object).cloned().unwrap_or_default();
+	current.extend(values);
+	ctx.request_state.insert(SERVER_CONTEXT_KEY.into(), Value::Object(current));
+}
+
+/// `getOAuthState().serverContext`: the server context the callback's state
+/// carried.
+pub fn oauth_server_context(ctx: &Ctx) -> Option<&Map<String, Value>> {
+	ctx.oauth_state.as_ref()?.get("serverContext")?.as_object()
+}
+
 /// `generateState`: stores the state data (cookie or verification row) and
 /// returns `(state, codeVerifier)`.
 pub async fn generate_state(
@@ -174,7 +196,7 @@ pub async fn generate_state(
 		("errorURL", ctx.body.get("errorCallbackURL").cloned()),
 		("newUserURL", ctx.body.get("newUserCallbackURL").cloned()),
 		("link", link),
-		("serverContext", None),
+		("serverContext", ctx.request_state.get(SERVER_CONTEXT_KEY).filter(|c| c.as_object().is_some_and(|c| !c.is_empty())).cloned()),
 		("expiresAt", Some(json!(runtime::now_ms() + 10 * 60 * 1000))),
 		("requestSignUp", ctx.body.get("requestSignUp").cloned()),
 		("idTokenNonce", id_token_nonce.map(Value::String)),
@@ -189,6 +211,8 @@ pub async fn generate_state(
 			}
 		}
 	}
+	// During sign-in the request's OAuth state is the state just made.
+	ctx.oauth_state = Some(Value::Object(data.clone()));
 	let state = random_string(32, URL_SAFE);
 	let mut stored = data.clone();
 	stored.insert("oauthState".into(), json!(state));
@@ -236,6 +260,9 @@ fn parse_state_data(raw: &str) -> Option<StateData> {
 		}
 	}
 	if v.get("requestSignUp").is_some_and(|x| !x.is_boolean()) {
+		return None;
+	}
+	if v.get("serverContext").is_some_and(|x| !x.is_object()) {
 		return None;
 	}
 	if let Some(link) = v.get("link") {
