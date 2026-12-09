@@ -763,6 +763,11 @@ fn adopt_plugin_crates(options: &mut Options) {
 		if p.id == better_auth_oauth_provider::PLUGIN_ID {
 			better_auth_oauth_provider::adopt_host_plugin(p);
 		}
+		// `oauthDeviceAuthorization()`: the device-authorization plugin with
+		// the provider's grant, which the shim marks.
+		if p.id == "device-authorization" && p.rest.get("oauthProviderDeviceGrant") == Some(&Value::Bool(true)) {
+			better_auth_oauth_provider::adopt_host_device_authorization(p);
+		}
 	}
 }
 
@@ -1633,6 +1638,17 @@ fn private_key_jwt(v: &Value) -> better_auth::oauth2::client_assertion::PrivateK
 		algorithm: s("algorithm"),
 		expires_in: v.get("expiresIn").and_then(Value::as_i64),
 	}
+}
+
+/// Calls a Rust function lent to a JavaScript callback (`{"$lent": id}`)
+/// while that callback runs.
+#[wasm_bindgen(js_name = callLent)]
+pub async fn call_lent(id: f64, args_json: String) -> std::result::Result<String, JsValue> {
+	let args: Vec<Value> = serde_json::from_str(&args_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+	let Some(call) = better_auth::callback::call_lent(id as u64, args) else {
+		return Err(to_js(Error::internal("the lent function was returned")));
+	};
+	Ok(call.await.map_err(to_js)?.to_string())
 }
 
 /// Runs a pure helper by its upstream name with JSON arguments.

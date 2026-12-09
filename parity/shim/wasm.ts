@@ -3,9 +3,9 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect } from "upstream:vitest";
-import { Auth, coreEndpoints, helper, initSync, Standalone } from "../pkg/better_auth_wasm.js";
+import { Auth, callLent, coreEndpoints, helper, initSync, Standalone } from "../pkg/better_auth_wasm.js";
 
-export { Auth, coreEndpoints, Standalone };
+export { Auth, callLent, coreEndpoints, Standalone };
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 initSync({ module: readFileSync(path.join(here, "../pkg/better_auth_wasm_bg.wasm")) });

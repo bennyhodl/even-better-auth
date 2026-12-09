@@ -58,6 +58,8 @@ const redirects = new Map(
 		"packages/api-key/src/index.ts": "mod/api-key-index.ts",
 		// Resetting the seed marks resets the ones Rust keeps too.
 		"packages/oauth-provider/src/resources.ts": "mod/oauth-provider-resources.ts",
+		// The provider's device grant runs natively with the plugin.
+		"packages/oauth-provider/src/device-code.ts": "mod/oauth-provider-device-code.ts",
 	}).map(([from, to]) => [
 		path.join(upstream, from),
 		path.join(shimDir, to),
@@ -216,8 +218,8 @@ export default {
 			},
 			{
 				// The native port of `@better-auth/oauth-provider`. Not part of the
-				// gate yet: authorize, token and the other grant endpoints are still
-				// to come.
+				// gate yet: its remaining failures spy on JavaScript internals the
+				// Rust server does not call (the logger, the internal adapter).
 				...shared,
 				extends: path.join(upstream, "packages/oauth-provider/vitest.config.ts"),
 				test: {
