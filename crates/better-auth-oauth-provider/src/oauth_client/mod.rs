@@ -10,6 +10,7 @@ use better_auth::api::session::session_middleware;
 use better_auth::runtime::boxed;
 use better_auth::validation::{self as v, Schema};
 
+use crate::oauth_endpoint::FieldCode;
 use crate::zod::{client_jwks, nonempty_array, redirect_uri_syntax, resource_uri, safe_url, trimmed_nonempty};
 
 /// The metadata fields a user may set on a client they create or update.
@@ -125,6 +126,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 			body: Some(admin_create_body),
 			no_store: true,
 			server_only: true,
+			openapi: Some(|| crate::openapi("adminCreateOAuthClient")),
 			..Endpoint::new("adminCreateOAuthClient", "/admin/oauth2/create-client", &["POST"], |ctx| {
 				boxed(crate::register::create_oauth_client_endpoint(ctx, true))
 			})
@@ -133,6 +135,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 			body: Some(create_body),
 			no_store: true,
 			middleware: &[session_middleware],
+			openapi: Some(|| crate::openapi("createOAuthClient")),
 			..Endpoint::new("createOAuthClient", "/oauth2/create-client", &["POST"], |ctx| {
 				boxed(crate::register::create_oauth_client_endpoint(ctx, false))
 			})
@@ -140,11 +143,13 @@ pub fn endpoints() -> Vec<Endpoint> {
 		Endpoint {
 			query: Some(client_id_query),
 			middleware: &[session_middleware],
+			openapi: Some(|| crate::openapi("getOAuthClient")),
 			..Endpoint::new("getOAuthClient", "/oauth2/get-client", &["GET"], |ctx| boxed(endpoints::get_client_endpoint(ctx)))
 		},
 		Endpoint {
 			query: Some(client_id_query),
 			middleware: &[session_middleware],
+			openapi: Some(|| crate::openapi("getOAuthClientPublic")),
 			..Endpoint::new("getOAuthClientPublic", "/oauth2/public-client", &["GET"], |ctx| {
 				boxed(async move {
 					let client_id = ctx.query_str("client_id").unwrap_or_default().to_string();
@@ -155,6 +160,7 @@ pub fn endpoints() -> Vec<Endpoint> {
 		Endpoint {
 			body: Some(|| v::object(vec![("client_id", v::string()), ("oauth_query", v::optional(v::string()))])),
 			middleware: &[crate::middleware::public_session_middleware],
+			openapi: Some(|| crate::openapi("getOAuthClientPublicPrelogin")),
 			..Endpoint::new("getOAuthClientPublicPrelogin", "/oauth2/public-client-prelogin", &["POST"], |ctx| {
 				boxed(async move {
 					let client_id = ctx.body_str("client_id").unwrap_or_default().to_string();
@@ -164,11 +170,13 @@ pub fn endpoints() -> Vec<Endpoint> {
 		},
 		Endpoint {
 			middleware: &[session_middleware],
+			openapi: Some(|| crate::openapi("getOAuthClients")),
 			..Endpoint::new("getOAuthClients", "/oauth2/get-clients", &["GET"], |ctx| boxed(endpoints::get_clients_endpoint(ctx)))
 		},
 		Endpoint {
 			body: Some(admin_update_body),
 			server_only: true,
+			openapi: Some(|| crate::openapi("adminUpdateOAuthClient")),
 			..Endpoint::new("adminUpdateOAuthClient", "/admin/oauth2/update-client", &["PATCH"], |ctx| {
 				boxed(endpoints::update_client_endpoint(ctx, true))
 			})
@@ -176,19 +184,38 @@ pub fn endpoints() -> Vec<Endpoint> {
 		Endpoint {
 			body: Some(update_body),
 			middleware: &[session_middleware],
+			openapi: Some(|| crate::openapi("updateOAuthClient")),
 			..Endpoint::new("updateOAuthClient", "/oauth2/update-client", &["POST"], |ctx| boxed(endpoints::update_client_endpoint(ctx, false)))
 		},
 		Endpoint {
 			body: Some(client_id_body),
 			no_store: true,
 			middleware: &[session_middleware],
+			openapi: Some(|| crate::openapi("rotateClientSecret")),
 			..Endpoint::new("rotateClientSecret", "/oauth2/client/rotate-secret", &["POST"], |ctx| {
 				boxed(endpoints::rotate_client_secret_endpoint(ctx))
 			})
 		},
 		Endpoint {
+			body: Some(|| v::object(vec![("client_assertion", v::string()), ("client_assertion_type", v::string()), ("jwks", client_jwks())])),
+			no_store: true,
+			on_validation_error: Some(|issues| {
+				let by_field = [
+					("client_assertion", FieldCode::Fixed("invalid_client")),
+					("client_assertion_type", FieldCode::Fixed("invalid_client")),
+					("jwks", FieldCode::Fixed("invalid_client_metadata")),
+				];
+				crate::oauth_endpoint::invalid_request(issues, &by_field, "invalid_request")
+			}),
+			openapi: Some(|| crate::openapi("rotateClientKeys")),
+			..Endpoint::new("rotateClientKeys", "/oauth2/client/rotate-keys", &["POST"], |ctx| {
+				boxed(crate::client_assertion::rotate_client_keys_endpoint(ctx))
+			})
+		},
+		Endpoint {
 			body: Some(client_id_body),
 			middleware: &[session_middleware],
+			openapi: Some(|| crate::openapi("deleteOAuthClient")),
 			..Endpoint::new("deleteOAuthClient", "/oauth2/delete-client", &["POST"], |ctx| boxed(endpoints::delete_client_endpoint(ctx)))
 		},
 	]

@@ -1,25 +1,34 @@
 //! The plugin, `oauth.ts` upstream: the options with their defaults, the
 //! checks of the configuration, `init`, the discovery documents at their
-//! well-known paths, the endpoints and the rate limits.
+//! well-known paths, the endpoints, the hooks that carry an authorization
+//! across login and logout, and the rate limits.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use better_auth::api::router::HttpRequest;
+use better_auth::api::session::session_middleware;
 use better_auth::api::{Ctx, Endpoint, RawResponse, Reply};
 use better_auth::context::AuthContext;
 use better_auth::db::Record;
+use better_auth::oauth2::jwks::JwksClient;
 use better_auth::options::{GenerateId, PluginOptions};
 use better_auth::plugins::{Hook, HookResult, Matcher, NativePlugin, OnRequest, Plugin, RateLimitRule};
 use better_auth::runtime::boxed;
+use better_auth::validation::{self as v, Schema};
 use better_auth::{ApiError, Error, Result};
 use http::HeaderMap;
 use serde_json::{Value, json};
 
+use crate::client_assertion::ClientJwksCache;
 use crate::extensions::{ClientDiscovery, Extension, validate_advertised_auth_methods_shape, validate_extensions};
+use crate::logout::{LogoutPlan, SessionLogoutHooks};
 use crate::metadata::{metadata_response, oauth_authorization_server_metadata, oidc_server_metadata};
+use crate::oauth_endpoint::FieldCode;
 use crate::resources::{ResourceState, log_enforce_per_client_resources, log_startup_seed_failure, seed_resources_once};
+use crate::signed_query::{ISSUED_AT_PARAM, POST_LOGIN_CLEARED_PARAM, Params, signed_query_issued_at};
 use crate::standard_claims::claims_for_scopes;
+use crate::state::{AuthorizeSettings, OAuthRequestState};
 use crate::types::{Options, RateLimitSetting, StoreClientSecret};
 use crate::utils::{jwt_options, verify_oauth_query_params};
 
@@ -40,6 +49,14 @@ pub struct OAuthProvider {
 	/// Rows of the clients in `cachedTrustedClients`.
 	trusted_clients: Mutex<HashMap<String, Record>>,
 	resources: ResourceState,
+	/// The key sets this server's tokens are verified with.
+	jwks: OnceLock<JwksClient>,
+	/// Where the keys read in process are cached.
+	own_jwks: better_auth::oauth2::jwks::JwksCacheKey,
+	/// The key sets of clients' `jwks_uri`s.
+	client_jwks: ClientJwksCache,
+	/// Logouts planned before a session's deletion, applied after it.
+	logout_plans: Mutex<HashMap<String, LogoutPlan>>,
 }
 
 impl OAuthProvider {
@@ -60,7 +77,17 @@ impl OAuthProvider {
 
 	fn build(options: Options, invalid: Option<String>) -> Self {
 		let extensions = RwLock::new(options.extensions.0.clone());
-		OAuthProvider { options, invalid, extensions, trusted_clients: Mutex::default(), resources: ResourceState::default() }
+		OAuthProvider {
+			options,
+			invalid,
+			extensions,
+			trusted_clients: Mutex::default(),
+			resources: ResourceState::default(),
+			jwks: OnceLock::new(),
+			own_jwks: Default::default(),
+			client_jwks: ClientJwksCache::default(),
+			logout_plans: Mutex::default(),
+		}
 	}
 
 	pub fn options(&self) -> &Options {
@@ -131,6 +158,22 @@ impl OAuthProvider {
 
 	pub(crate) fn resource_state(&self) -> &ResourceState {
 		&self.resources
+	}
+
+	pub(crate) fn jwks_client(&self, auth: &AuthContext) -> &JwksClient {
+		self.jwks.get_or_init(|| JwksClient::new(auth.http.clone(), auth.logger.clone()))
+	}
+
+	pub(crate) fn own_jwks_cache_key(&self) -> &better_auth::oauth2::jwks::JwksCacheKey {
+		&self.own_jwks
+	}
+
+	pub(crate) fn client_jwks_cache(&self) -> &ClientJwksCache {
+		&self.client_jwks
+	}
+
+	pub(crate) fn logout_plans(&self) -> &Mutex<HashMap<String, LogoutPlan>> {
+		&self.logout_plans
 	}
 
 	/// The checks upstream's factory runs on its options.
@@ -302,14 +345,65 @@ fn has_oauth_query(ctx: &Ctx) -> bool {
 }
 
 /// A request that carries a signed authorization query must carry this
-/// server's signature, unexpired.
+/// server's signature, unexpired; the query, without its signature fields,
+/// is the request's authorization state.
 fn verify_oauth_query(ctx: &mut Ctx) -> better_auth::runtime::BoxFuture<'_, HookResult> {
 	boxed(async move {
 		let query = ctx.body.get("oauth_query").map(better_auth::js::string).unwrap_or_default();
 		if !verify_oauth_query_params(&query, &ctx.auth.secret) {
 			return Err(ApiError::new("BAD_REQUEST", Some(json!({ "error": "invalid_signature" }))).into());
 		}
+		let mut params = Params::parse(&query);
+		let post_login_cleared_for_session = params.get(POST_LOGIN_CLEARED_PARAM).map(String::from);
+		for name in ["sig", "exp", ISSUED_AT_PARAM, POST_LOGIN_CLEARED_PARAM] {
+			params.delete(name);
+		}
+		OAuthRequestState { query: Some(params.to_query()), signed_query_issued_at: signed_query_issued_at(&query), post_login_cleared_for_session }
+			.set(ctx);
 		Ok(None)
+	})
+}
+
+/// The session token a response sets: the user just signed in.
+fn session_cookie_set(ctx: &Ctx) -> Option<String> {
+	let set_cookies: Vec<&str> = ctx.response_headers.get_all("set-cookie").iter().filter_map(|v| v.to_str().ok()).collect();
+	if set_cookies.is_empty() {
+		return None;
+	}
+	let cookies = better_auth::cookies::parse_set_cookie_header(&set_cookies.join(", "));
+	let value = cookies.get(&ctx.auth.cookies.session_token.name)?.get("value")?.as_str()?.to_string();
+	Some(value.split('.').next().unwrap_or_default().to_string())
+}
+
+/// After a sign-in that carried an authorization's signed query, the
+/// authorization resumes for the new session, without the `login` prompt
+/// it just satisfied (and `max_age` with it, when the session is newer than
+/// the query).
+fn resume_after_login(ctx: &mut Ctx) -> better_auth::runtime::BoxFuture<'_, HookResult> {
+	boxed(async move {
+		let Some(token) = session_cookie_set(ctx).filter(|t| !t.is_empty()) else { return Ok(None) };
+		let state = OAuthRequestState::get(ctx).unwrap_or_default();
+		let Some(query) = state.query.clone().filter(|q| !q.is_empty()) else { return Ok(None) };
+		let scope = ctx.scope().clone();
+		let Some(session) = ctx.internal().find_session(&scope, &token).await? else { return Ok(None) };
+		let fresh = crate::utils::is_session_fresh_for_signed_query(session.session.get("createdAt"), state.signed_query_issued_at);
+		ctx.session = Some(session);
+		let fetch_mode = ctx.request_header("sec-fetch-mode").map(str::to_lowercase);
+		let accept = ctx.request_header("accept").unwrap_or_default().to_lowercase();
+		let navigation = match fetch_mode.as_deref() {
+			Some(mode) => mode == "navigate",
+			None => accept.contains("text/html") || accept.contains("application/xhtml+xml"),
+		};
+		let mut next = Params::parse(&query).without_prompt("login");
+		if fresh {
+			next.delete("max_age");
+		}
+		ctx.query = Value::Object(next.to_map());
+		let reply = crate::authorize::run_authorize(ctx, AuthorizeSettings::default(), !navigation).await;
+		Ok(Some(reply.map_err(|e| match e {
+			Error::Api(api) => *api,
+			other => ApiError::msg("INTERNAL_SERVER_ERROR", other.to_string()),
+		})))
 	})
 }
 
@@ -338,17 +432,177 @@ fn register_endpoint() -> Endpoint {
 		no_store: true,
 		on_validation_error: Some(|issues| {
 			let by_field = [
-				("redirect_uris", "invalid_redirect_uri"),
-				("post_logout_redirect_uris", "invalid_redirect_uri"),
-				("software_statement", "invalid_software_statement"),
+				("redirect_uris", FieldCode::Fixed("invalid_redirect_uri")),
+				("post_logout_redirect_uris", FieldCode::Fixed("invalid_redirect_uri")),
+				("software_statement", FieldCode::Fixed("invalid_software_statement")),
 				// RFC 8707 §2: a malformed resource is `invalid_target`, as an
 				// unknown one is.
-				("resources", "invalid_target"),
+				("resources", FieldCode::Fixed("invalid_target")),
 			];
 			invalid_request(issues, &by_field, "invalid_client_metadata")
 		}),
+		openapi: Some(|| crate::openapi("registerOAuthClient")),
 		..Endpoint::new("registerOAuthClient", "/oauth2/register", &["POST"], |ctx| boxed(crate::register::register_endpoint(ctx)))
 	}
+}
+
+/// A body field that is a string when given.
+fn text() -> Schema {
+	v::optional(v::string())
+}
+
+/// The client authentication fields every client-authenticated endpoint
+/// takes in its body.
+fn client_authentication_fields() -> Vec<(&'static str, Schema)> {
+	vec![("client_id", text()), ("client_secret", text()), ("client_assertion", text()), ("client_assertion_type", text())]
+}
+
+fn claims_parameter(value: &Value) -> Option<&'static str> {
+	(!crate::claims_request::is_valid(Some(value))).then_some("claims must be a valid Claims request object")
+}
+
+fn consent_body() -> Schema {
+	v::object(vec![
+		("accept", v::describe(v::boolean(), "Accept or deny user consent for a set of scopes")),
+		(
+			"scope",
+			v::describe(
+				text(),
+				"List of accept of accepted space-separated scopes. If none is provided, then all originally requested scopes are accepted.",
+			),
+		),
+		(
+			"claims",
+			v::describe(
+				v::optional(Schema::Refine(Box::new(Schema::Union(vec![v::string(), v::record(v::any())])), claims_parameter)),
+				"Accepted OIDC claims request object. If none is provided, then all originally requested claims are accepted.",
+			),
+		),
+		("oauth_query", v::describe(text(), "The redirected page's query parameters")),
+	])
+}
+
+fn continue_body() -> Schema {
+	let flag = |description: &'static str| v::describe(v::optional(v::boolean()), description);
+	v::object(vec![
+		("selected", flag("Confirms an account has been selected and authorization can proceed.")),
+		("created", flag("Confirms an account was registered")),
+		("postLogin", flag("Resumes after the post login page. postLogin.shouldRedirect runs again with isContinuation: true.")),
+		("oauth_query", v::describe(text(), "The redirected page's query parameters")),
+	])
+}
+
+fn token_body() -> Schema {
+	let mut fields = vec![("grant_type", v::trimmed(v::nonempty()))];
+	fields.extend(client_authentication_fields());
+	fields.extend([
+		("code", text()),
+		("code_verifier", text()),
+		("redirect_uri", v::optional(crate::zod::redirect_uri_syntax())),
+		("refresh_token", text()),
+		("resource", v::optional(Schema::Union(vec![crate::zod::resource_uri(), crate::zod::nonempty_array(crate::zod::resource_uri())]))),
+		("scope", text()),
+	]);
+	v::loose(fields)
+}
+
+/// The body of introspection and revocation.
+fn token_lookup_body() -> Schema {
+	let mut fields = client_authentication_fields();
+	fields.extend([("token", v::string()), ("token_type_hint", text())]);
+	v::object(fields)
+}
+
+fn end_session_request() -> Schema {
+	v::optional(v::object(vec![
+		("id_token_hint", text()),
+		("client_id", text()),
+		("post_logout_redirect_uri", v::optional(crate::zod::redirect_uri_syntax())),
+		("state", text()),
+	]))
+}
+
+fn oauth_validation_error(issues: &[better_auth::validation::Issue]) -> Error {
+	crate::oauth_endpoint::invalid_request(issues, &[], "invalid_request")
+}
+
+/// The grant, token, logout and key rotation endpoints.
+fn flow_endpoints() -> Vec<Endpoint> {
+	vec![
+		crate::authorize::endpoint(),
+		Endpoint {
+			body: Some(consent_body),
+			middleware: &[session_middleware],
+			openapi: Some(|| crate::openapi("oauth2Consent")),
+			..Endpoint::new("oauth2Consent", "/oauth2/consent", &["POST"], |ctx| boxed(crate::consent::consent_endpoint(ctx)))
+		},
+		Endpoint {
+			body: Some(continue_body),
+			middleware: &[session_middleware],
+			openapi: Some(|| crate::openapi("oauth2Continue")),
+			..Endpoint::new("oauth2Continue", "/oauth2/continue", &["POST"], |ctx| boxed(crate::consent::continue_endpoint(ctx)))
+		},
+		Endpoint {
+			// RFC 8707 §2: `resource` may repeat, which only the raw body keeps.
+			clone_request: true,
+			body: Some(token_body),
+			no_store: true,
+			allowed_media_types: Some(&["application/x-www-form-urlencoded"]),
+			on_validation_error: Some(|issues| {
+				let by_field = [
+					("grant_type", FieldCode::Map { missing: Some("invalid_request"), invalid: Some("unsupported_grant_type") }),
+					("resource", FieldCode::Map { missing: None, invalid: Some("invalid_target") }),
+				];
+				crate::oauth_endpoint::invalid_request(issues, &by_field, "invalid_request")
+			}),
+			openapi: Some(|| crate::openapi("oauth2Token")),
+			..Endpoint::new("oauth2Token", "/oauth2/token", &["POST"], |ctx| boxed(crate::token::token_endpoint(ctx)))
+		},
+		Endpoint {
+			// Credential cardinality is checked on the raw form body.
+			clone_request: true,
+			body: Some(token_lookup_body),
+			no_store: true,
+			allowed_media_types: Some(&["application/x-www-form-urlencoded"]),
+			on_validation_error: Some(oauth_validation_error),
+			openapi: Some(|| crate::openapi("oauth2Introspect")),
+			..Endpoint::new("oauth2Introspect", "/oauth2/introspect", &["POST"], |ctx| boxed(crate::introspect::introspect_endpoint(ctx)))
+		},
+		Endpoint {
+			clone_request: true,
+			body: Some(token_lookup_body),
+			allowed_media_types: Some(&["application/x-www-form-urlencoded"]),
+			on_validation_error: Some(oauth_validation_error),
+			openapi: Some(|| crate::openapi("oauth2Revoke")),
+			..Endpoint::new("oauth2Revoke", "/oauth2/revoke", &["POST"], |ctx| boxed(crate::revoke::revoke_endpoint(ctx)))
+		},
+		Endpoint {
+			body: Some(|| v::optional(v::loose(vec![("access_token", text())]))),
+			no_store: true,
+			allowed_media_types: Some(&["application/x-www-form-urlencoded"]),
+			openapi: Some(|| crate::openapi("oauth2UserInfo")),
+			..Endpoint::new("oauth2UserInfo", "/oauth2/userinfo", &["GET", "POST"], |ctx| boxed(crate::userinfo::user_info_endpoint(ctx)))
+		},
+		Endpoint {
+			body: Some(end_session_request),
+			query: Some(end_session_request),
+			no_store: true,
+			// The generated client sends JSON.
+			allowed_media_types: Some(&["application/x-www-form-urlencoded", "application/json"]),
+			on_validation_error: Some(oauth_validation_error),
+			openapi: Some(|| crate::openapi("oauth2EndSession")),
+			..Endpoint::new("oauth2EndSession", "/oauth2/end-session", &["GET", "POST"], |ctx| boxed(crate::logout::end_session_endpoint(ctx)))
+		},
+		Endpoint {
+			body: Some(|| v::object(vec![("action", Schema::Literal(json!("confirm")))])),
+			no_store: true,
+			allowed_media_types: Some(&["application/x-www-form-urlencoded"]),
+			on_validation_error: Some(oauth_validation_error),
+			..Endpoint::new("oauth2EndSessionConfirmation", "/oauth2/end-session/confirm", &["POST"], |ctx| {
+				boxed(crate::logout::end_session_confirmation_endpoint(ctx))
+			})
+		},
+	]
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
@@ -412,16 +666,25 @@ impl Plugin for OAuthProvider {
 				server_only: true,
 				..Endpoint::new("getOpenIdConfig", "/.well-known/openid-configuration", &["GET"], |ctx| boxed(openid_config(ctx)))
 			},
-			register_endpoint(),
 		];
+		endpoints.extend(flow_endpoints());
+		endpoints.push(register_endpoint());
 		endpoints.extend(crate::oauth_client::endpoints());
 		endpoints.extend(crate::oauth_consent::endpoints());
 		endpoints.extend(crate::oauth_resource::endpoints());
 		endpoints
 	}
 
+	fn hooks(&self) -> Option<Arc<dyn better_auth::hooks::RawHooks>> {
+		Some(Arc::new(SessionLogoutHooks))
+	}
+
 	fn before(&self) -> Vec<Hook> {
 		vec![Hook { matcher: Matcher::Native(has_oauth_query), handler: Arc::new(verify_oauth_query) }]
+	}
+
+	fn after(&self) -> Vec<Hook> {
+		vec![Hook { matcher: Matcher::Native(|ctx| session_cookie_set(ctx).is_some()), handler: Arc::new(resume_after_login) }]
 	}
 
 	async fn rate_limit(&self, path: &str) -> Result<Option<RateLimitRule>> {

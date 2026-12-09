@@ -2,11 +2,10 @@
 //! [`Extension`] in `options.extensions`, or registered from a plugin's
 //! `init` with [`extend_oauth_provider`].
 //!
-//! An extension declares the token grants and client authentication
-//! methods it handles, adds discovery metadata, and resolves client ids
-//! the provider did not register itself (a Client ID Metadata Document,
-//! say). Handling a grant or authenticating a client arrives with the token
-//! endpoint, as further methods with defaults.
+//! An extension handles token grants and client authentication methods of
+//! its own, adds discovery metadata and token claims, and resolves client
+//! ids the provider did not register itself (a Client ID Metadata
+//! Document, say).
 
 use std::sync::Arc;
 
@@ -22,6 +21,7 @@ use serde_json::{Map, Value, json};
 
 use crate::OAuthProvider;
 use crate::types::Options;
+use crate::utils::oauth_error;
 
 const DEFAULT_GRANT_TYPES: [&str; 3] = ["authorization_code", "client_credentials", "refresh_token"];
 const BUILT_IN_CONFIDENTIAL_AUTH_METHODS: [&str; 3] = ["client_secret_basic", "client_secret_post", "private_key_jwt"];
@@ -90,6 +90,72 @@ pub trait ClientDiscovery: MaybeSend + MaybeSync {
 	fn discovery_metadata(&self) -> Map<String, Value> {
 		Map::new()
 	}
+	/// `fetchClientMetadataResource`: how its clients' `jwks_uri` is
+	/// fetched. A discovered client's keys are fetched only through it, so a
+	/// discovery without one cannot serve `private_key_jwt` from a URL.
+	fn fetches_metadata_resources(&self) -> bool {
+		false
+	}
+	async fn fetch_metadata_resource(&self, _url: &str) -> Result<MetadataResource> {
+		Err(Error::internal("client discovery does not provide a metadata resource transport"))
+	}
+}
+
+/// A response to a metadata resource fetch, as `fetch` resolves it.
+#[derive(Debug, Clone, Default)]
+pub struct MetadataResource {
+	pub status: u16,
+	pub headers: Vec<(String, String)>,
+	pub body: Vec<u8>,
+	pub redirected: bool,
+}
+
+impl MetadataResource {
+	pub fn header(&self, name: &str) -> Option<&str> {
+		self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+	}
+}
+
+/// What a client authentication strategy is given:
+/// `OAuthClientAuthenticationInput`.
+pub struct ClientAuthenticationInput<'a> {
+	pub assertion: &'a str,
+	pub assertion_type: &'a str,
+	pub client_id: Option<&'a str>,
+	/// The endpoint the assertion was presented to; the strategy binds the
+	/// assertion to it.
+	pub expected_audience: Option<&'a str>,
+}
+
+/// `OAuthClientAuthenticationResult`.
+#[derive(Debug, Clone)]
+pub struct ClientAuthenticationResult {
+	pub client_id: String,
+	/// A sender constraint the strategy proved (`cnf`).
+	pub confirmation: Option<Value>,
+}
+
+/// What a claim contributor is given: `OAuthClaimExtensionInput`.
+pub struct ClaimInput<'a> {
+	pub user: Option<&'a Record>,
+	pub client: &'a Record,
+	pub scopes: &'a [String],
+	/// `None` at introspection, which re-derives access token claims.
+	pub grant_type: Option<&'a str>,
+	pub reference_id: Option<&'a str>,
+	pub session_id: Option<&'a str>,
+	pub resources: Option<&'a [String]>,
+	pub metadata: Option<&'a Map<String, Value>>,
+}
+
+/// What a UserInfo claim contributor is given:
+/// `OAuthUserInfoExtensionInput`.
+pub struct UserInfoClaimInput<'a> {
+	pub user: &'a Record,
+	pub scopes: &'a [String],
+	pub jwt: &'a Map<String, Value>,
+	pub client: Option<&'a Record>,
+	pub requested_claims: &'a [String],
 }
 
 /// `OAuthProviderExtension`.
@@ -112,6 +178,37 @@ pub trait Extension: MaybeSend + MaybeSync {
 	/// Its client-id discovery sources.
 	fn client_discovery(&self) -> Vec<Arc<dyn ClientDiscovery>> {
 		vec![]
+	}
+	/// Answers a token request of one of its [`grant_types`](Self::grant_types)
+	/// with the token response. It authenticates the client and issues
+	/// tokens through [`ProviderApi`](crate::ProviderApi), bound to the
+	/// grant.
+	async fn grant(&self, grant_type: &str, _ctx: &mut Ctx) -> Result<Value> {
+		Err(oauth_error("BAD_REQUEST", "unsupported_grant_type", format!("unsupported grant_type {grant_type}")))
+	}
+	/// Verifies an assertion of one of its client authentication methods
+	/// and names the client it proves. It binds the assertion to the
+	/// expected audience, bounds its lifetime and refuses a replay
+	/// ([`consume_client_assertion`](crate::consume_client_assertion)).
+	async fn authenticate_client(&self, method: &str, _ctx: &mut Ctx, _input: ClientAuthenticationInput<'_>) -> Result<ClientAuthenticationResult> {
+		Err(Error::internal(format!("client authentication method {method} is not implemented")))
+	}
+	/// Claims to add to an access token. `None` contributes nothing.
+	async fn access_token_claims(&self, _ctx: &mut Ctx, _input: &ClaimInput<'_>) -> Result<Option<Map<String, Value>>> {
+		Ok(None)
+	}
+	/// Claims to add to an ID token.
+	async fn id_token_claims(&self, _ctx: &mut Ctx, _input: &ClaimInput<'_>) -> Result<Option<Map<String, Value>>> {
+		Ok(None)
+	}
+	/// Whether it adds UserInfo claims, so UserInfo loads the client only
+	/// when one does.
+	fn has_user_info_claims(&self) -> bool {
+		false
+	}
+	/// Claims to add to a UserInfo response.
+	async fn user_info_claims(&self, _ctx: &mut Ctx, _input: &UserInfoClaimInput<'_>) -> Result<Option<Map<String, Value>>> {
+		Ok(None)
 	}
 }
 
@@ -144,11 +241,29 @@ enum OneOrMany<T> {
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 struct HostExtension {
-	grants: IndexMap<String, Value>,
-	client_authentication: IndexMap<String, Value>,
+	grants: IndexMap<String, Callback>,
+	client_authentication: IndexMap<String, HostStrategy>,
 	metadata: Option<Callback>,
+	claims: HostClaims,
 	#[serde(deserialize_with = "host_discoveries")]
 	client_discovery: Vec<Arc<dyn ClientDiscovery>>,
+}
+
+/// A host's `OAuthClientAuthenticationStrategy`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HostStrategy {
+	#[serde(default)]
+	assertion_types: Option<Vec<String>>,
+	authenticate: Callback,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct HostClaims {
+	access_token: Option<Callback>,
+	id_token: Option<Callback>,
+	user_info: Option<Callback>,
 }
 
 fn host_discoveries<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<Arc<dyn ClientDiscovery>>, D::Error> {
@@ -160,6 +275,28 @@ fn host_discoveries<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Resu
 	Ok(discoveries.into_iter().map(|d| Arc::new(d) as Arc<dyn ClientDiscovery>).collect())
 }
 
+/// A claim contributor's answer: an object, or nothing.
+fn claims_of(value: Value) -> Option<Map<String, Value>> {
+	match value {
+		Value::Object(claims) => Some(claims),
+		_ => None,
+	}
+}
+
+fn claim_input_json(ctx: &Ctx, input: &ClaimInput<'_>) -> Value {
+	json!({
+		"ctx": ctx.view(),
+		"user": input.user,
+		"client": input.client,
+		"scopes": input.scopes,
+		"grantType": input.grant_type,
+		"referenceId": input.reference_id,
+		"sessionId": input.session_id,
+		"resources": input.resources,
+		"metadata": input.metadata,
+	})
+}
+
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 impl Extension for HostExtension {
@@ -167,10 +304,9 @@ impl Extension for HostExtension {
 		self.grants.keys().cloned().collect()
 	}
 	fn client_authentication(&self) -> Vec<ClientAuthenticationMethod> {
-		let types = |v: &Value| v.get("assertionTypes")?.as_array().map(|a| a.iter().map(better_auth::js::string).collect());
 		self.client_authentication
 			.iter()
-			.map(|(method, strategy)| ClientAuthenticationMethod { method: method.clone(), assertion_types: types(strategy) })
+			.map(|(method, strategy)| ClientAuthenticationMethod { method: method.clone(), assertion_types: strategy.assertion_types.clone() })
 			.collect()
 	}
 	async fn metadata(&self, input: &MetadataInput<'_>) -> Result<Map<String, Value>> {
@@ -180,6 +316,53 @@ impl Extension for HostExtension {
 	}
 	fn client_discovery(&self) -> Vec<Arc<dyn ClientDiscovery>> {
 		self.client_discovery.clone()
+	}
+	async fn grant(&self, grant_type: &str, ctx: &mut Ctx) -> Result<Value> {
+		let Some(handler) = self.grants.get(grant_type) else {
+			return Err(oauth_error("BAD_REQUEST", "unsupported_grant_type", format!("unsupported grant_type {grant_type}")));
+		};
+		// The provider's functions are lent while the handler runs.
+		let (provider, _lent) = crate::token::lend_provider_api(ctx, grant_type);
+		handler.call(vec![json!({ "ctx": ctx.view(), "grantType": grant_type, "provider": provider })]).await
+	}
+	async fn authenticate_client(&self, method: &str, ctx: &mut Ctx, input: ClientAuthenticationInput<'_>) -> Result<ClientAuthenticationResult> {
+		let Some(strategy) = self.client_authentication.get(method) else {
+			return Err(Error::internal(format!("client authentication method {method} is not implemented")));
+		};
+		let arg = json!({
+			"ctx": ctx.view(),
+			"assertion": input.assertion,
+			"assertionType": input.assertion_type,
+			"clientId": input.client_id,
+			"expectedAudience": input.expected_audience,
+		});
+		let out = strategy.authenticate.call(vec![arg]).await?;
+		let client_id = out.get("clientId").map(better_auth::js::string).unwrap_or_default();
+		let confirmation = out.get("confirmation").filter(|c| !c.is_null()).cloned();
+		Ok(ClientAuthenticationResult { client_id, confirmation })
+	}
+	async fn access_token_claims(&self, ctx: &mut Ctx, input: &ClaimInput<'_>) -> Result<Option<Map<String, Value>>> {
+		let Some(f) = &self.claims.access_token else { return Ok(None) };
+		Ok(claims_of(f.call(vec![claim_input_json(ctx, input)]).await?))
+	}
+	async fn id_token_claims(&self, ctx: &mut Ctx, input: &ClaimInput<'_>) -> Result<Option<Map<String, Value>>> {
+		let Some(f) = &self.claims.id_token else { return Ok(None) };
+		Ok(claims_of(f.call(vec![claim_input_json(ctx, input)]).await?))
+	}
+	fn has_user_info_claims(&self) -> bool {
+		self.claims.user_info.is_some()
+	}
+	async fn user_info_claims(&self, ctx: &mut Ctx, input: &UserInfoClaimInput<'_>) -> Result<Option<Map<String, Value>>> {
+		let Some(f) = &self.claims.user_info else { return Ok(None) };
+		let arg = json!({
+			"ctx": ctx.view(),
+			"user": input.user,
+			"scopes": input.scopes,
+			"jwt": input.jwt,
+			"client": input.client,
+			"requestedClaims": input.requested_claims,
+		});
+		Ok(claims_of(f.call(vec![arg]).await?))
 	}
 }
 
@@ -196,6 +379,8 @@ struct HostClientDiscovery {
 	jwks_stale_if_error: Option<f64>,
 	#[serde(default)]
 	discovery_metadata: Option<Map<String, Value>>,
+	#[serde(default)]
+	fetch_client_metadata_resource: Option<Callback>,
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
@@ -220,6 +405,30 @@ impl ClientDiscovery for HostClientDiscovery {
 	}
 	fn discovery_metadata(&self) -> Map<String, Value> {
 		self.discovery_metadata.clone().unwrap_or_default()
+	}
+	fn fetches_metadata_resources(&self) -> bool {
+		self.fetch_client_metadata_resource.is_some()
+	}
+	/// The host's transport resolves a `Response`, which reaches us as
+	/// `{"$response": { status, headers, body, redirected }}`.
+	async fn fetch_metadata_resource(&self, url: &str) -> Result<MetadataResource> {
+		let Some(fetch) = &self.fetch_client_metadata_resource else {
+			return Err(Error::internal("client discovery does not provide a metadata resource transport"));
+		};
+		let init = json!({ "headers": { "accept": "application/json" }, "redirect": "manual" });
+		let out = fetch.call(vec![json!(url), init]).await?;
+		let response = out.get("$response").ok_or_else(|| Error::internal("fetchClientMetadataResource did not resolve a Response"))?;
+		let headers = response
+			.get("headers")
+			.and_then(Value::as_array)
+			.map(|pairs| pairs.iter().filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), p.get(1)?.as_str()?.to_string()))).collect())
+			.unwrap_or_default();
+		Ok(MetadataResource {
+			status: response.get("status").and_then(Value::as_u64).unwrap_or(0) as u16,
+			headers,
+			body: response.get("body").and_then(Value::as_str).unwrap_or_default().as_bytes().to_vec(),
+			redirected: response.get("redirected").and_then(Value::as_bool).unwrap_or(false),
+		})
 	}
 }
 
@@ -394,4 +603,58 @@ pub fn merge_discovery_metadata(discoveries: &[Arc<dyn ClientDiscovery>]) -> Map
 		out.extend(discovery.discovery_metadata());
 	}
 	out
+}
+
+/// `getExtensionGrantHandler`: the extension that handles `grant_type`.
+pub fn grant_extension(provider: &OAuthProvider, grant_type: &str) -> Option<Arc<dyn Extension>> {
+	provider.extensions().into_iter().find(|e| e.grant_types().iter().any(|g| g == grant_type))
+}
+
+/// `getExtensionClientAuthenticationStrategy`: the extension and method
+/// that consume assertions of `assertion_type`. The `private_key_jwt`
+/// assertion type stays the provider's.
+pub fn client_authentication_extension(provider: &OAuthProvider, assertion_type: &str) -> Option<(String, Arc<dyn Extension>)> {
+	if assertion_type == CLIENT_ASSERTION_TYPE {
+		return None;
+	}
+	provider.extensions().into_iter().find_map(|extension| {
+		let method = extension.client_authentication().into_iter().find(|s| s.assertion_types().iter().any(|t| t == assertion_type))?;
+		Some((method.method, extension))
+	})
+}
+
+/// Which claims a contributor adds.
+#[derive(Clone, Copy)]
+pub enum ClaimTarget<'a> {
+	AccessToken(&'a ClaimInput<'a>),
+	IdToken(&'a ClaimInput<'a>),
+	UserInfo(&'a UserInfoClaimInput<'a>),
+}
+
+/// `collectClaims`: every extension's claims for `target`. The first
+/// contributor of a key keeps it; a later one is a misconfiguration,
+/// warned about.
+pub async fn collect_extension_claims(ctx: &mut Ctx, provider: &OAuthProvider, target: ClaimTarget<'_>) -> Result<Map<String, Value>> {
+	let mut claims = Map::new();
+	for extension in provider.extensions() {
+		let contribution = match target {
+			ClaimTarget::AccessToken(input) => extension.access_token_claims(ctx, input).await?,
+			ClaimTarget::IdToken(input) => extension.id_token_claims(ctx, input).await?,
+			ClaimTarget::UserInfo(input) => extension.user_info_claims(ctx, input).await?,
+		};
+		for (key, value) in contribution.unwrap_or_default() {
+			if claims.contains_key(&key) {
+				better_auth::logger::Logger::default()
+					.warn(&format!("oauth-provider: two extensions contributed the claim \"{key}\"; keeping the first-registered value."));
+				continue;
+			}
+			claims.insert(key, value);
+		}
+	}
+	Ok(claims)
+}
+
+/// `hasUserInfoClaimExtension`.
+pub fn has_user_info_claim_extension(provider: &OAuthProvider) -> bool {
+	provider.extensions().iter().any(|e| e.has_user_info_claims())
 }

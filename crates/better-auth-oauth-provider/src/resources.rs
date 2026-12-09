@@ -1,21 +1,20 @@
 //! Protected resources (RFC 8707), `resources.ts` upstream: identifier
-//! checks, lookups, and seeding `oauthResource` from `options.resources`.
-//!
-//! The policy a token request resolves against its resources arrives with
-//! the token endpoint.
+//! checks, lookups, seeding `oauthResource` from `options.resources`, and
+//! the policy a token request resolves against its resources.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use better_auth::api::Ctx;
 use better_auth::context::AuthContext;
-use better_auth::db::{Record, Where};
+use better_auth::db::{FindMany, Operator, Record, Where};
 use better_auth::logger::Level;
 use better_auth::{Error, Result};
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 use crate::OAuthProvider;
-use crate::schema::RESOURCE;
+use crate::schema::{CLIENT_RESOURCE, RESOURCE};
 use crate::types::{OAuthResourceInput, SeedMode};
 use crate::utils::oauth_error;
 use crate::zod::resource_uri_issue;
@@ -263,4 +262,236 @@ pub fn enforce_per_client_resources(provider: &OAuthProvider) -> (bool, &'static
 pub fn log_enforce_per_client_resources(provider: &OAuthProvider) {
 	let (value, source) = enforce_per_client_resources(provider);
 	better_auth::logger::Logger::default().info(&format!("oauth-provider: enforcePerClientResources resolved to {value} ({source})"));
+}
+
+/// The most `aud` values a token may carry before it is refused unread: a
+/// bound on the resource lookups one request can cause.
+const MAX_AUD_VALUES: usize = 64;
+
+/// `ResolvedResourcePolicy`: what a request's resources decide about the
+/// token it gets.
+#[derive(Debug, Clone, Default)]
+pub struct ResourcePolicy {
+	/// `aud`: none without resources; the userinfo endpoint joins when
+	/// `openid` is requested.
+	pub audience: Option<Vec<String>>,
+	/// The smallest of the resources' lifetimes, seconds.
+	pub access_token_ttl: Option<i64>,
+	pub refresh_token_ttl: Option<i64>,
+	pub signing_algorithm: Option<String>,
+	pub signing_key_id: Option<String>,
+	/// Merged `customClaims`, unfiltered: reserved names are stripped where
+	/// every access token claim is.
+	pub raw_custom_claims: Map<String, Value>,
+	pub dpop_bound_access_tokens_required: bool,
+	/// The requested scopes every resource allows.
+	pub effective_scopes: Vec<String>,
+}
+
+impl ResourcePolicy {
+	/// The `aud` claim: a string for one audience, a list for several.
+	pub fn audience_claim(&self) -> Option<Value> {
+		self.audience.as_deref().and_then(crate::utils::to_audience_claim)
+	}
+}
+
+/// The userinfo endpoint, an audience of every `openid` token with
+/// resources, and never a configured resource.
+pub fn user_info_audience(auth: &AuthContext) -> String {
+	format!("{}/oauth2/userinfo", auth.base_url)
+}
+
+/// `normalizeResourceParam`.
+fn normalize_resource_param(resource: Option<&Value>) -> Option<Vec<String>> {
+	match resource? {
+		Value::String(s) => Some(vec![s.clone()]),
+		Value::Array(a) => {
+			Some(a.iter().filter_map(Value::as_str).filter(|s| !s.is_empty()).map(String::from).collect::<Vec<_>>()).filter(|v| !v.is_empty())
+		}
+		_ => None,
+	}
+}
+
+/// `extractRepeatedResourceFromForm`: every `resource` of a form body, which
+/// the body parser keeps only the last of (RFC 8707 §2 lets it repeat).
+pub fn repeated_form_resources(ctx: &Ctx) -> Option<Vec<String>> {
+	let values: Vec<String> = crate::utils::raw_form(ctx)?.get_all("resource").into_iter().filter(|v| !v.is_empty()).collect();
+	(!values.is_empty()).then_some(values)
+}
+
+/// `isAudienceClaimAllowed`: every `aud` value besides `implicit` is a
+/// resource that still exists. A disabled one still counts: disabling stops
+/// new tokens, deleting ends issued ones.
+pub async fn is_audience_claim_allowed(auth: &AuthContext, provider: &OAuthProvider, audience: Option<&Value>, implicit: &[String]) -> Result<bool> {
+	let values: Vec<Value> = match audience {
+		None | Some(Value::Null) => return Ok(true),
+		Some(Value::Array(a)) => a.clone(),
+		Some(one) => vec![one.clone()],
+	};
+	if values.len() > MAX_AUD_VALUES {
+		return Ok(false);
+	}
+	let mut lookup: Vec<String> = vec![];
+	for value in values {
+		let value = better_auth::js::string(&value);
+		if !implicit.contains(&value) && !lookup.contains(&value) {
+			lookup.push(value);
+		}
+	}
+	for identifier in lookup {
+		if get_resource(auth, provider, &identifier).await?.is_none() {
+			return Ok(false);
+		}
+	}
+	Ok(true)
+}
+
+/// `resolveResourcePolicy`: the policy of the requested resources, each of
+/// which must exist, be enabled and (with `enforcePerClientResources`) be
+/// linked to the client. Without resources, the empty policy.
+pub async fn resolve_resource_policy(
+	ctx: &Ctx,
+	provider: &OAuthProvider,
+	resource: Option<&Value>,
+	client_id: &str,
+	requested_scopes: &[String],
+) -> Result<ResourcePolicy> {
+	let empty = ResourcePolicy { effective_scopes: requested_scopes.to_vec(), ..Default::default() };
+	let Some(requested) = normalize_resource_param(resource) else { return Ok(empty) };
+	let user_info = user_info_audience(&ctx.auth);
+	let mut unique: Vec<String> = vec![];
+	for r in requested {
+		if !unique.contains(&r) {
+			unique.push(r);
+		}
+	}
+	let mut resolved: Vec<Record> = vec![];
+	for identifier in unique.iter().filter(|i| **i != user_info) {
+		let Some(row) = get_resource(&ctx.auth, provider, identifier).await? else {
+			return Err(oauth_error("BAD_REQUEST", "invalid_target", format!("requested resource {identifier} is not configured")));
+		};
+		if row.get("disabled").is_some_and(better_auth::db::schema::truthy) {
+			return Err(oauth_error("BAD_REQUEST", "invalid_target", format!("requested resource {identifier} is disabled")));
+		}
+		resolved.push(row);
+	}
+	if enforce_per_client_resources(provider).0 && !resolved.is_empty() {
+		assert_client_linked(ctx, provider, client_id, &resolved).await?;
+	}
+	let identifier = |row: &Record| row.get("identifier").map(better_auth::js::string).unwrap_or_default();
+	let mut effective = requested_scopes.to_vec();
+	for row in &resolved {
+		let Some(Value::Array(allowed)) = row.get("allowedScopes") else { continue };
+		let intersection: Vec<String> = effective.iter().filter(|s| allowed.iter().any(|a| a.as_str() == Some(s.as_str()))).cloned().collect();
+		if intersection.is_empty() {
+			return Err(oauth_error(
+				"BAD_REQUEST",
+				"invalid_scope",
+				format!("none of the requested scopes are allowed for resource {}", identifier(row)),
+			));
+		}
+		effective = intersection;
+	}
+	let min = |field: &str| resolved.iter().filter_map(|row| row.get(field).and_then(Value::as_f64)).map(|t| t as i64).min();
+	let pins = |field: &str| {
+		let mut pins: Vec<String> = vec![];
+		for value in resolved.iter().filter_map(|row| row.get(field).and_then(Value::as_str).filter(|s| !s.is_empty())) {
+			if !pins.iter().any(|p| p == value) {
+				pins.push(value.to_string());
+			}
+		}
+		pins
+	};
+	let (algorithms, key_ids) = (pins("signingAlgorithm"), pins("signingKeyId"));
+	if algorithms.len() > 1 {
+		return Err(oauth_error(
+			"BAD_REQUEST",
+			"invalid_request",
+			"multi-resource request has conflicting signingAlgorithm pins; a single JWS signature cannot satisfy multiple algorithms",
+		));
+	}
+	if key_ids.len() > 1 {
+		return Err(oauth_error(
+			"BAD_REQUEST",
+			"invalid_request",
+			"multi-resource request has conflicting signingKeyId pins; a single JWS signature cannot satisfy multiple key ids",
+		));
+	}
+	let mut claims = Map::new();
+	for row in &resolved {
+		if let Some(custom) = row.get("customClaims").and_then(object_column) {
+			claims.extend(custom);
+		}
+	}
+	let mut audience = unique.clone();
+	if requested_scopes.iter().any(|s| s == "openid") && !audience.contains(&user_info) {
+		audience.push(user_info);
+	}
+	Ok(ResourcePolicy {
+		audience: Some(audience),
+		access_token_ttl: min("accessTokenTtl"),
+		refresh_token_ttl: min("refreshTokenTtl"),
+		signing_algorithm: algorithms.into_iter().next(),
+		signing_key_id: key_ids.into_iter().next(),
+		raw_custom_claims: claims,
+		dpop_bound_access_tokens_required: resolved.iter().any(|r| r.get("dpopBoundAccessTokensRequired") == Some(&Value::Bool(true))),
+		effective_scopes: effective,
+	})
+}
+
+/// A JSON column as an object: stored as text by some adapters.
+fn object_column(value: &Value) -> Option<Map<String, Value>> {
+	match value {
+		Value::Object(m) => Some(m.clone()),
+		Value::String(text) => serde_json::from_str::<Value>(text).ok()?.as_object().cloned(),
+		_ => None,
+	}
+}
+
+/// `assertClientLinkedToResources`.
+async fn assert_client_linked(ctx: &Ctx, provider: &OAuthProvider, client_id: &str, resources: &[Record]) -> Result<()> {
+	let query = FindMany { model: provider.model(CLIENT_RESOURCE), r#where: vec![Where::eq("clientId", client_id)], ..Default::default() };
+	let links = ctx.scope().adapter().find_many(query).await?;
+	let linked: Vec<String> = links.iter().filter_map(|l| l.get("resourceId").and_then(Value::as_str).map(String::from)).collect();
+	let unlinked: Vec<String> =
+		resources.iter().map(|r| r.get("identifier").map(better_auth::js::string).unwrap_or_default()).filter(|i| !linked.contains(i)).collect();
+	if !unlinked.is_empty() {
+		return Err(oauth_error("BAD_REQUEST", "invalid_target", format!("client {client_id} is not linked to resource(s) {}", unlinked.join(", "))));
+	}
+	Ok(())
+}
+
+/// `isClientLinkedToAnyResource`: whether `client_id` serves one of
+/// `resources`, which lets it introspect tokens issued for them.
+pub async fn is_client_linked_to_any_resource(ctx: &Ctx, provider: &OAuthProvider, client_id: &str, resources: &[String]) -> Result<bool> {
+	if resources.is_empty() {
+		return Ok(false);
+	}
+	let query = FindMany {
+		model: provider.model(CLIENT_RESOURCE),
+		r#where: vec![Where::eq("clientId", client_id), Where::op("resourceId", Operator::In, json!(resources))],
+		limit: Some(1),
+		..Default::default()
+	};
+	Ok(!ctx.scope().adapter().find_many(query).await?.is_empty())
+}
+
+/// `getResourceCustomClaims`: the existing resources' `customClaims`, in
+/// the token's order, disabled ones included: an issued token keeps its
+/// claims until it expires.
+pub async fn resource_custom_claims(ctx: &Ctx, provider: &OAuthProvider, resources: &[String]) -> Result<Map<String, Value>> {
+	if resources.is_empty() {
+		return Ok(Map::new());
+	}
+	let query =
+		FindMany { model: provider.model(RESOURCE), r#where: vec![Where::op("identifier", Operator::In, json!(resources))], ..Default::default() };
+	let rows = ctx.scope().adapter().find_many(query).await?;
+	let mut merged = Map::new();
+	for identifier in resources {
+		let row = rows.iter().find(|r| r.get("identifier").and_then(Value::as_str) == Some(identifier.as_str()));
+		if let Some(custom) = row.and_then(|r| r.get("customClaims")).and_then(object_column) {
+			merged.extend(custom);
+		}
+	}
+	Ok(merged)
 }

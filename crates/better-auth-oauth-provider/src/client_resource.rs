@@ -2,8 +2,10 @@
 //! `client-resource.ts` upstream (`oauthProviderResourceClient`): its RFC
 //! 9728 protected resource metadata.
 //!
-//! Verifying the access tokens the resource receives arrives with the
-//! token endpoint and the resource challenge.
+//! The resource verifies the access tokens it receives with core's
+//! `AccessTokenVerifier` against the provider's published keys (or its
+//! introspection endpoint), and answers a failure with
+//! [`create_resource_server_challenge`](crate::create_resource_server_challenge).
 
 use better_auth::context::AuthContext;
 use better_auth::oauth2::dpop::SIGNING_ALGORITHMS as DPOP_SIGNING_ALGORITHMS;

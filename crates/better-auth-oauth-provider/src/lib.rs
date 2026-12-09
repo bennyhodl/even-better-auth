@@ -22,22 +22,39 @@
 //! with initial access tokens), and lets users and administrators manage
 //! clients, consents and protected resources (RFC 8707).
 //!
-//! Companion plugins extend it through [`extend_oauth_provider`]: an
-//! [`Extension`] adds discovery metadata and client-id discovery, such as a
-//! Client ID Metadata Document resolver, which registers what it resolves
-//! with [`register_client_metadata_document`].
+//! It runs the authorization code flow with PKCE, consent and the login
+//! and post-login steps around it (OAuth 2.1, OpenID Connect Core), the
+//! token endpoint's grants (authorization code, refresh token with
+//! rotation and reuse detection, client credentials, and with
+//! [`oauth_device_authorization`] the device grant), JWT or opaque access
+//! tokens bound to resources (RFC 8707) and optionally to a DPoP key (RFC
+//! 9449), ID tokens, UserInfo, introspection (RFC 7662), revocation (RFC
+//! 7009), RP-initiated and back-channel logout, and `private_key_jwt`
+//! client authentication (RFC 7523).
 //!
-//! Authorization, token, introspection, revocation, UserInfo, logout and
-//! the device grant are not ported yet.
+//! Companion plugins extend it through [`extend_oauth_provider`]: an
+//! [`Extension`] adds token grants, client authentication methods,
+//! discovery metadata, token claims and client-id discovery, such as a
+//! Client ID Metadata Document resolver, which registers what it resolves
+//! with [`register_client_metadata_document`]. A grant issues tokens
+//! through [`ProviderApi`].
 
 // On wasm32 a callback is a JavaScript function, neither `Send` nor `Sync`,
 // and the server is single-threaded; the plugin seam still takes `Arc`.
 #![cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
 
+mod authorize;
+mod claims;
+mod claims_request;
+mod client_assertion;
 mod client_jwks;
 mod client_metadata;
 mod client_resource;
+mod consent;
+mod device_code;
 mod extensions;
+mod introspect;
+mod logout;
 mod metadata;
 mod middleware;
 mod oauth;
@@ -46,35 +63,69 @@ mod oauth_consent;
 mod oauth_endpoint;
 mod oauth_resource;
 mod register;
+mod resource_challenge;
 mod resources;
+mod revoke;
 mod schema;
 mod signed_query;
 mod standard_claims;
+mod state;
+mod token;
 mod types;
+mod userinfo;
 mod utils;
 mod zod;
 
+pub use client_assertion::{AssertionClaims, consume_client_assertion};
 pub use client_jwks::validate_public_client_jwks;
 pub use client_metadata::is_forbidden_cimd_client_metadata_field;
 pub use client_resource::protected_resource_metadata;
-pub use extensions::{ClientAuthenticationMethod, ClientDiscovery, Extension, Extensions, MetadataInput, MetadataKind, extend_oauth_provider};
+pub use device_code::{DEVICE_CODE_GRANT_TYPE, adopt_host_device_authorization, oauth_device_authorization};
+pub use extensions::{
+	ClaimInput, ClientAuthenticationInput, ClientAuthenticationMethod, ClientAuthenticationResult, ClientDiscovery, Extension, Extensions,
+	MetadataInput, MetadataKind, MetadataResource, UserInfoClaimInput, extend_oauth_provider,
+};
 pub use metadata::{
 	AuthServerOverrides, auth_server_metadata, metadata_response, oauth_authorization_server_metadata, oauth_provider_auth_server_metadata,
 	oauth_provider_openid_config_metadata, oidc_server_metadata,
 };
 pub use oauth::{DEFAULT_OAUTH_SCOPES, OAuthProvider, PLUGIN_ID, adopt_host_plugin};
 pub use register::{ClientMetadataDocument, RegistrationResult, oauth_to_schema, register_client_metadata_document, schema_to_oauth};
+pub use resource_challenge::{ChallengeOptions, create_resource_server_challenge};
 #[doc(hidden)]
 pub use resources::reset_seed_state_for_tests;
 pub use schema::schema;
+pub use token::{AuthenticatedClient, AuthenticationRequest, IssueParams, ProviderApi};
 pub use types::*;
+pub use utils::TokenKind;
 pub use utils::verify_oauth_query_params;
 pub use zod::{oauth_client_metadata as oauth_client_metadata_schema, resource_uri as resource_uri_schema};
 
 use better_auth::context::AuthContext;
 use better_auth::{Error, Result};
 
+/// `metadata.openapi` of the provider's endpoint `key`, as upstream wrote it.
+pub(crate) fn openapi(key: &str) -> serde_json::Value {
+	better_auth::api::openapi::metadata(PLUGIN_ID, key)
+}
+
 /// The provider the server runs, for an endpoint to read its options.
 pub(crate) fn provider(auth: &AuthContext) -> Result<&OAuthProvider> {
 	better_auth::plugins::find::<OAuthProvider>(auth).ok_or_else(|| Error::internal("the oauth-provider plugin is not enabled"))
+}
+
+#[cfg(test)]
+mod tests {
+	use better_auth::plugins::Plugin;
+
+	/// A misspelled key would document nothing, silently.
+	#[test]
+	fn every_endpoint_that_names_metadata_has_it() {
+		let endpoints = crate::OAuthProvider::new(crate::Options::default()).endpoints();
+		let documented: Vec<_> = endpoints.iter().filter_map(|e| Some((e.key.to_string(), e.openapi?))).collect();
+		assert_eq!(documented.len(), 24);
+		for (key, openapi) in documented {
+			assert!(openapi().is_object(), "{key} names metadata that openapi.json lacks");
+		}
+	}
 }

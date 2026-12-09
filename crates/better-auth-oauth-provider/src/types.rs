@@ -66,6 +66,7 @@ pub struct Options {
 	pub validate_initial_access_token: Option<Callback>,
 	pub client_registration_default_scopes: Option<Vec<String>>,
 	pub client_registration_allowed_scopes: Option<Vec<String>>,
+	#[serde(rename = "clientRegistrationRequirePKCE")]
 	pub client_registration_require_pkce: Option<bool>,
 	/// `"web"` (default), `"native"` or `"infer"`.
 	pub client_registration_default_application_type: Option<String>,

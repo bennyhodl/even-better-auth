@@ -8,17 +8,37 @@ use better_auth::validation::{Issue, IssueCode};
 use better_auth::{ApiError, Error};
 use serde_json::{Value, json};
 
+/// A field's error code (`OAuthFieldErrorCode`): one for any failure, or
+/// one for a missing value and one for an unsupported value, the rest
+/// falling to the endpoint's default.
+#[derive(Debug, Clone, Copy)]
+pub enum FieldCode {
+	Fixed(&'static str),
+	Map { missing: Option<&'static str>, invalid: Option<&'static str> },
+}
+
 /// The 400 for `issues`: the first issue's field picks the code from
 /// `by_field` (`errorCodesByField`), else `default`.
-pub fn invalid_request(issues: &[Issue], by_field: &[(&str, &'static str)], default: &'static str) -> Error {
+pub fn invalid_request(issues: &[Issue], by_field: &[(&str, FieldCode)], default: &'static str) -> Error {
 	let (error, error_description) = map_issues(issues, by_field, default);
 	ApiError::new("BAD_REQUEST", Some(json!({ "error": error, "error_description": error_description }))).into()
 }
 
+/// `isMissingValueIssue`.
+fn is_missing(issue: &Issue) -> bool {
+	matches!(issue.code, IssueCode::InvalidType { .. }) && issue.message.ends_with("received undefined")
+}
+
 /// `mapIssuesToOAuthError`.
-pub fn map_issues(issues: &[Issue], by_field: &[(&str, &'static str)], default: &'static str) -> (&'static str, String) {
+pub fn map_issues(issues: &[Issue], by_field: &[(&str, FieldCode)], default: &'static str) -> (&'static str, String) {
 	let Some(issue) = issues.first() else { return (default, "Invalid request.".into()) };
-	let code = issue.path.first().and_then(|first| by_field.iter().find(|(f, _)| f == first)).map_or(default, |(_, code)| *code);
+	let mapping = issue.path.first().and_then(|first| by_field.iter().find(|(f, _)| f == first)).map(|(_, code)| *code);
+	let code = match mapping {
+		Some(FieldCode::Fixed(code)) => code,
+		Some(FieldCode::Map { missing, .. }) if is_missing(issue) => missing.unwrap_or(default),
+		Some(FieldCode::Map { invalid, .. }) if matches!(issue.code, IssueCode::InvalidValue { .. }) => invalid.unwrap_or(default),
+		_ => default,
+	};
 	(code, describe(issue, &issue.path.join(".")))
 }
 
