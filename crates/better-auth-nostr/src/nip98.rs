@@ -7,7 +7,8 @@
 //! endpoints send to the client.
 
 use base64::Engine;
-use serde_json::{Number, Value, json};
+use better_auth::js::number;
+use serde_json::{Value, json};
 
 const AUTHORIZATION_SCHEME: &str = "Nostr ";
 const HTTP_AUTH: f64 = 27235.0;
@@ -103,7 +104,7 @@ pub fn event_hash(event: &Value) -> Option<[u8; 32]> {
 	if !pubkey.as_str().is_some_and(is_hex32) || !content.is_string() || !tags.as_array()?.iter().all(strings) {
 		return None;
 	}
-	let serialized = format!("[0,{pubkey},{},{},{tags},{content}]", js_number(created_at), js_number(kind));
+	let serialized = format!("[0,{pubkey},{},{},{tags},{content}]", number(created_at), number(kind));
 	Some(better_auth::crypto::sha256(serialized.as_bytes()))
 }
 
@@ -112,62 +113,9 @@ fn tag<'a>(event: &'a Value, name: &str) -> Option<&'a Vec<Value>> {
 	event["tags"].as_array()?.iter().filter_map(Value::as_array).find(|t| t.first() == Some(&json!(name)))
 }
 
-/// A number as `JSON.stringify` writes it (`Number::toString`): `27235.0`
-/// is `27235`, and exponents start at 1e21 and 1e-7. The event id hashes
-/// this text, so a number the client wrote another way still has to come
-/// out as JavaScript prints it.
-fn js_number(n: &Number) -> String {
-	let f = n.as_f64().unwrap_or_default();
-	if f == 0.0 {
-		return "0".into();
-	}
-	// The shortest digits that read back as `f`, as `d.ddde<exponent>`.
-	let scientific = format!("{:e}", f.abs());
-	let (mantissa, exponent) = scientific.split_once('e').expect("an exponent");
-	let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-	let (count, point) = (digits.len() as i32, exponent.parse::<i32>().expect("an integer exponent") + 1);
-	let zeros = |n: i32| "0".repeat(n as usize);
-	let text = if count <= point && point <= 21 {
-		format!("{digits}{}", zeros(point - count))
-	} else if 0 < point && point <= 21 {
-		format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
-	} else if -6 < point && point <= 0 {
-		format!("0.{}{digits}", zeros(-point))
-	} else {
-		let fraction = if count > 1 { format!(".{}", &digits[1..]) } else { String::new() };
-		format!("{}{fraction}e{}{}", &digits[..1], if point > 0 { '+' } else { '-' }, (point - 1).abs())
-	};
-	if f < 0.0 { format!("-{text}") } else { text }
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
-
-	fn number(text: &str) -> String {
-		js_number(&serde_json::from_str(text).unwrap())
-	}
-
-	#[test]
-	fn numbers_print_as_javascript_prints_them() {
-		for (written, printed) in [
-			("27235", "27235"),
-			("27235.0", "27235"),
-			("1700000000.5", "1700000000.5"),
-			("-0.5", "-0.5"),
-			("1e3", "1000"),
-			("0.000001", "0.000001"),
-			("0.0000001", "1e-7"),
-			("1.5e-9", "1.5e-9"),
-			("100000000000000000000", "100000000000000000000"),
-			("1e21", "1e+21"),
-			("1234500000000000000000", "1.2345e+21"),
-			("18446744073709551615", "18446744073709552000"),
-			("0.0", "0"),
-		] {
-			assert_eq!(number(written), printed, "{written}");
-		}
-	}
 
 	/// The NIP-01 serialization: a hand-made event hashes to the id a
 	/// JavaScript client computes for it.

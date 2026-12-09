@@ -1,6 +1,6 @@
 //! JS value semantics the port reproduces where upstream relies on them.
 
-use serde_json::Value;
+use serde_json::{Number, Value};
 
 /// `parseInt(s, 10)`: the leading integer after optional whitespace and
 /// sign, `None` where JS gives `NaN`.
@@ -22,13 +22,38 @@ pub fn string(v: &Value) -> String {
 		Value::Null => "null".into(),
 		Value::Array(a) => a.iter().map(|x| if x.is_null() { String::new() } else { string(x) }).collect::<Vec<_>>().join(","),
 		Value::Object(_) => "[object Object]".into(),
-		// JavaScript has one number type: a whole float prints as an integer.
-		Value::Number(n) => match n.as_f64() {
-			Some(f) if n.is_f64() && f.fract() == 0.0 && f.abs() < 1e21 => format!("{:.0}", f + 0.0),
-			_ => n.to_string(),
-		},
+		Value::Number(n) => number(n),
 		other => other.to_string(),
 	}
+}
+
+/// `Number.prototype.toString`, which `String(n)` and `JSON.stringify` use.
+/// JavaScript has one number type, a double: `2601.0` prints as `2601`,
+/// exponents start at 1e21 and 1e-7, and an integer past 2^53 prints as the
+/// nearest double. Text that is hashed or compared with what a JavaScript
+/// client wrote has to come out this way.
+pub fn number(n: &Number) -> String {
+	let f = n.as_f64().unwrap_or_default();
+	if f == 0.0 {
+		return "0".into();
+	}
+	// The shortest digits that read back as `f`, as `d.ddde<exponent>`.
+	let scientific = format!("{:e}", f.abs());
+	let (mantissa, exponent) = scientific.split_once('e').expect("an exponent");
+	let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+	let (count, point) = (digits.len() as i32, exponent.parse::<i32>().expect("an integer exponent") + 1);
+	let zeros = |n: i32| "0".repeat(n as usize);
+	let text = if count <= point && point <= 21 {
+		format!("{digits}{}", zeros(point - count))
+	} else if 0 < point && point <= 21 {
+		format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
+	} else if -6 < point && point <= 0 {
+		format!("0.{}{digits}", zeros(-point))
+	} else {
+		let fraction = if count > 1 { format!(".{}", &digits[1..]) } else { String::new() };
+		format!("{}{fraction}e{}{}", &digits[..1], if point > 0 { '+' } else { '-' }, (point - 1).abs())
+	};
+	if f < 0.0 { format!("-{text}") } else { text }
 }
 
 /// `String.prototype.trim`: JavaScript's whitespace is Unicode's without
@@ -58,5 +83,26 @@ mod tests {
 		assert_eq!(string(&json!(42)), "42");
 		assert_eq!(string(&json!(2601.0)), "2601", "a driver's error number read as a float");
 		assert_eq!(string(&json!(1.5)), "1.5");
+	}
+
+	#[test]
+	fn numbers_print_as_javascript_prints_them() {
+		for (written, printed) in [
+			("27235", "27235"),
+			("27235.0", "27235"),
+			("1700000000.5", "1700000000.5"),
+			("-0.5", "-0.5"),
+			("1e3", "1000"),
+			("0.000001", "0.000001"),
+			("0.0000001", "1e-7"),
+			("1.5e-9", "1.5e-9"),
+			("100000000000000000000", "100000000000000000000"),
+			("1e21", "1e+21"),
+			("1234500000000000000000", "1.2345e+21"),
+			("18446744073709551615", "18446744073709552000"),
+			("0.0", "0"),
+		] {
+			assert_eq!(number(&serde_json::from_str(written).unwrap()), printed, "{written}");
+		}
 	}
 }
