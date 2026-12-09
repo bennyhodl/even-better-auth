@@ -45,7 +45,7 @@ const kAPIErrorHeaderSymbol = Symbol.for("better-call:api-error-headers");
  */
 const thrown = new Map<number, unknown>();
 let nextThrown = 0;
-export function stash(e: unknown): unknown {
+export function stash(e: unknown, deadlineExceeded = false): unknown {
 	if (!(e instanceof Error) || e.name === "APIError") return e;
 	const id = ++nextThrown;
 	thrown.set(id, e);
@@ -56,7 +56,32 @@ export function stash(e: unknown): unknown {
 	for (const key of ["code", "errcode", "errno", "number"]) {
 		if ((e as any)[key] !== undefined) (err as any)[key] = (e as any)[key];
 	}
+	// The codes down the cause chain, which classify a failed fetch (Node's
+	// `fetch failed` carries `ECONNRESET` in its cause). A transport that
+	// failed after its deadline aborted it says so at the chain's end.
+	const chain = (value: unknown, depth: number): object | undefined => {
+		if (depth > 8 || !value || typeof value !== "object") {
+			return deadlineExceeded ? { code: "ERR_CIMD_DEADLINE_EXCEEDED" } : undefined;
+		}
+		const code = (value as any).code;
+		return { ...(typeof code === "string" ? { code } : {}), cause: chain((value as any).cause, depth + 1) };
+	};
+	const causes = chain((e as any).cause, 0);
+	if (causes) (err as any).__causeChain = JSON.stringify(causes);
 	return err;
+}
+
+/**
+ * Deadlines Rust gives a transport (`{$signal: {timeoutMs}}`): a signal its
+ * own timer aborts, so fake timers move it. A call aborts its signals when it
+ * settles, which releases a transport still streaming a refused response.
+ */
+let callSignals: { controller: AbortController; timer: ReturnType<typeof setTimeout> }[] = [];
+function deadlineSignal(timeoutMs: number): AbortSignal {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(new DOMException("The operation timed out.", "TimeoutError")), timeoutMs);
+	callSignals.push({ controller, timer });
+	return controller.signal;
 }
 /** The original of a stashed error, or `e`. */
 export function unstash(e: any): unknown {
@@ -161,6 +186,7 @@ export function fromRust(value: unknown, makeContext?: ContextFactory): any {
 		if ("$undefined" in o) return undefined;
 		if ("$headers" in o) return toHeaders(o.$headers);
 		if ("$url" in o) return new URL(o.$url);
+		if ("$signal" in o) return deadlineSignal(o.$signal.timeoutMs);
 		if ("$ref" in o && refs.has(o.$ref)) return refs.get(o.$ref);
 		if ("$lent" in o) return lentFunction(o.$lent);
 		if ("$request" in o) {
@@ -853,6 +879,7 @@ export function createBetterAuth(options: any, variant: Variant) {
 			invoke: async (id: number, argsJson: string) => {
 				const fn = registry.get(id);
 				if (!fn) throw new Error(`unknown function handle ${id}`);
+				let signals: typeof callSignals = [];
 				try {
 					const raw = JSON.parse(argsJson);
 					// `tokenEndpointAuth.customizeRequest` edits a live body and
@@ -860,7 +887,9 @@ export function createBetterAuth(options: any, variant: Variant) {
 					const tokenRequest = raw?.[0]?.$tokenRequest;
 					if (tokenRequest) return await customizeTokenRequest(fn, tokenRequest);
 					const store = transactionOf(raw);
+					callSignals = [];
 					const args = fromRust(raw, makeContext);
+					signals = callSignals;
 					const result = store !== undefined && db.store(store)
 						? await (await getCurrentDBAdapterAsyncLocalStorage()).run(db.store(store), () => fn(...args))
 						: await fn(...args);
@@ -893,7 +922,12 @@ export function createBetterAuth(options: any, variant: Variant) {
 						});
 						throw err;
 					}
-					throw stash(e);
+					throw stash(e, signals.some(({ controller }) => controller.signal.aborted));
+				} finally {
+					for (const { controller, timer } of signals) {
+						clearTimeout(timer);
+						controller.abort();
+					}
 				}
 			},
 			log: (level: string, line: string, argsJson: string) => {

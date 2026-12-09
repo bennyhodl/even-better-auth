@@ -70,6 +70,7 @@ mod signed_query;
 mod standard_claims;
 mod state;
 mod token;
+mod transient;
 mod types;
 mod userinfo;
 mod utils;
@@ -83,18 +84,25 @@ pub use client_resource::protected_resource_metadata;
 pub use device_code::{DEVICE_CODE_GRANT_TYPE, adopt_host_device_authorization, oauth_device_authorization};
 pub use extensions::{
 	ClaimInput, ClientAuthenticationInput, ClientAuthenticationMethod, ClientAuthenticationResult, ClientDiscovery, Extension, Extensions,
-	MetadataInput, MetadataKind, MetadataResource, UserInfoClaimInput, extend_oauth_provider,
+	MetadataInput, MetadataKind, MetadataRequest, MetadataResource, UserInfoClaimInput, extend_oauth_provider, host_metadata_fetch,
 };
 pub use metadata::{
 	AuthServerOverrides, auth_server_metadata, metadata_response, oauth_authorization_server_metadata, oauth_provider_auth_server_metadata,
 	oauth_provider_openid_config_metadata, oidc_server_metadata,
 };
 pub use oauth::{DEFAULT_OAUTH_SCOPES, OAuthProvider, PLUGIN_ID, adopt_host_plugin};
-pub use register::{ClientMetadataDocument, RegistrationResult, oauth_to_schema, register_client_metadata_document, schema_to_oauth};
+pub use register::{
+	ClientMetadataDocument, RegistrationResult, is_native_private_use_redirect_uri, is_reverse_domain_private_use_redirect_uri, oauth_to_schema,
+	register_client_metadata_document, schema_to_oauth,
+};
 #[doc(hidden)]
 pub use resources::reset_seed_state_for_tests;
 pub use schema::schema;
 pub use token::{AuthenticatedClient, AuthenticationRequest, IssueParams, ProviderApi};
+pub use transient::{
+	DEADLINE_EXCEEDED_CODE, DNS_LOOKUP_ABORTED_CODE, DNS_LOOKUP_LIMIT_CODE, REQUEST_ABORTED_CODE, fetch_error, is_local_capacity_refusal, is_timeout,
+	is_transient_abort, is_transient_http_status, is_transient_network_error,
+};
 pub use types::*;
 pub use utils::TokenKind;
 pub use utils::verify_oauth_query_params;

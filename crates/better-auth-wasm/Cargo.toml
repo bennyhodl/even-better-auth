@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 indexmap = "2"
 better-auth = { path = "../better-auth", features = ["js-json"] }
+better-auth-cimd = { path = "../better-auth-cimd", default-features = false }
 better-auth-mcp = { path = "../better-auth-mcp" }
 better-auth-oauth-provider = { path = "../better-auth-oauth-provider" }
 async-trait = "0.1"

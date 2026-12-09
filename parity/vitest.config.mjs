@@ -60,6 +60,8 @@ const redirects = new Map(
 		"packages/oauth-provider/src/resources.ts": "mod/oauth-provider-resources.ts",
 		// The provider's device grant runs natively with the plugin.
 		"packages/oauth-provider/src/device-code.ts": "mod/oauth-provider-device-code.ts",
+		// `cimd(...)` runs natively, given its options.
+		"packages/cimd/src/index.ts": "mod/cimd-index.ts",
 		// `mcp(...)` runs natively, marked with its resource.
 		"packages/mcp/src/plugin.ts": "mod/mcp-plugin.ts",
 	}).map(([from, to]) => [
@@ -227,6 +229,15 @@ export default {
 				test: {
 					name: "oauth-provider",
 					root: path.join(upstream, "packages/oauth-provider"),
+				},
+			},
+			{
+				// The native port of `@better-auth/cimd`. Not part of the gate.
+				...shared,
+				extends: path.join(upstream, "packages/cimd/vitest.config.ts"),
+				test: {
+					name: "cimd",
+					root: path.join(upstream, "packages/cimd"),
 				},
 			},
 			{

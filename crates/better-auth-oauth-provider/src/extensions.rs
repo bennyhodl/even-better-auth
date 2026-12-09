@@ -96,9 +96,54 @@ pub trait ClientDiscovery: MaybeSend + MaybeSync {
 	fn fetches_metadata_resources(&self) -> bool {
 		false
 	}
-	async fn fetch_metadata_resource(&self, _url: &str) -> Result<MetadataResource> {
+	async fn fetch_metadata_resource(&self, _request: &MetadataRequest) -> Result<MetadataResource> {
 		Err(Error::internal("client discovery does not provide a metadata resource transport"))
 	}
+}
+
+/// A `GET` of a resource a client's metadata names (its metadata document,
+/// its `jwks_uri`), as the provider hands it to a discovery's transport.
+#[derive(Debug, Clone)]
+pub struct MetadataRequest {
+	pub url: String,
+	/// Lowercase names: `accept`, and a document's conditional validators.
+	pub headers: Vec<(String, String)>,
+	/// The transport gives up after this long. A timeout after it reached
+	/// the host carries the code `ERR_CIMD_REQUEST_ABORTED`, which makes it
+	/// transient.
+	pub timeout_ms: u64,
+	/// The transport stops reading a body once it is longer than this; the
+	/// caller refuses a body that is.
+	pub max_body_bytes: usize,
+}
+
+impl MetadataRequest {
+	/// A `GET` of JSON at `url`.
+	pub fn json(url: &str, timeout_ms: u64, max_body_bytes: usize) -> Self {
+		MetadataRequest { url: url.to_string(), headers: vec![("accept".into(), "application/json".into())], timeout_ms, max_body_bytes }
+	}
+}
+
+/// A host's `fetchClientMetadataResource(url, init)`, which resolves a
+/// `Response`; it reaches us as `{"$response": { status, headers, body,
+/// redirected }}`. Redirects are left to the caller (`redirect: "manual"`).
+pub async fn host_metadata_fetch(fetch: &Callback, request: &MetadataRequest) -> Result<MetadataResource> {
+	let headers: Map<String, Value> = request.headers.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+	// The host's transport honors the deadline through an abort signal.
+	let init = json!({ "headers": headers, "redirect": "manual", "signal": { "$signal": { "timeoutMs": request.timeout_ms } } });
+	let out = fetch.call(vec![json!(request.url), init]).await?;
+	let response = out.get("$response").ok_or_else(|| Error::internal("fetchClientMetadataResource did not resolve a Response"))?;
+	let headers = response
+		.get("headers")
+		.and_then(Value::as_array)
+		.map(|pairs| pairs.iter().filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), p.get(1)?.as_str()?.to_string()))).collect())
+		.unwrap_or_default();
+	Ok(MetadataResource {
+		status: response.get("status").and_then(Value::as_u64).unwrap_or(0) as u16,
+		headers,
+		body: response.get("body").and_then(Value::as_str).unwrap_or_default().as_bytes().to_vec(),
+		redirected: response.get("redirected").and_then(Value::as_bool).unwrap_or(false),
+	})
 }
 
 /// A response to a metadata resource fetch, as `fetch` resolves it.
@@ -409,26 +454,11 @@ impl ClientDiscovery for HostClientDiscovery {
 	fn fetches_metadata_resources(&self) -> bool {
 		self.fetch_client_metadata_resource.is_some()
 	}
-	/// The host's transport resolves a `Response`, which reaches us as
-	/// `{"$response": { status, headers, body, redirected }}`.
-	async fn fetch_metadata_resource(&self, url: &str) -> Result<MetadataResource> {
+	async fn fetch_metadata_resource(&self, request: &MetadataRequest) -> Result<MetadataResource> {
 		let Some(fetch) = &self.fetch_client_metadata_resource else {
 			return Err(Error::internal("client discovery does not provide a metadata resource transport"));
 		};
-		let init = json!({ "headers": { "accept": "application/json" }, "redirect": "manual" });
-		let out = fetch.call(vec![json!(url), init]).await?;
-		let response = out.get("$response").ok_or_else(|| Error::internal("fetchClientMetadataResource did not resolve a Response"))?;
-		let headers = response
-			.get("headers")
-			.and_then(Value::as_array)
-			.map(|pairs| pairs.iter().filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), p.get(1)?.as_str()?.to_string()))).collect())
-			.unwrap_or_default();
-		Ok(MetadataResource {
-			status: response.get("status").and_then(Value::as_u64).unwrap_or(0) as u16,
-			headers,
-			body: response.get("body").and_then(Value::as_str).unwrap_or_default().as_bytes().to_vec(),
-			redirected: response.get("redirected").and_then(Value::as_bool).unwrap_or(false),
-		})
+		host_metadata_fetch(fetch, request).await
 	}
 }
 

@@ -165,6 +165,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "better-auth-cimd"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "better-auth",
+ "better-auth-oauth-provider",
+ "bytes",
+ "chrono",
+ "futures",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "indexmap",
+ "regex-lite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tokio-rustls",
+ "url",
+ "webpki-roots",
+]
+
+[[package]]
 name = "better-auth-macros"
 version = "0.1.0"
 dependencies = [
@@ -239,6 +265,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "better-auth",
+ "better-auth-cimd",
  "better-auth-mcp",
  "better-auth-oauth-provider",
  "http",

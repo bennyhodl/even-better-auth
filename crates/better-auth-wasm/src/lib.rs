@@ -69,6 +69,12 @@ fn js_error(e: JsValue) -> Error {
 				_ => {}
 			}
 		}
+		// The codes down its cause chain, which classify a failed fetch.
+		if let Some(chain) = js_sys::Reflect::get(&e, &"__causeChain".into()).ok().and_then(|v| v.as_string())
+			&& let Ok(chain) = serde_json::from_str::<Value>(&chain)
+		{
+			cause["cause"] = chain;
+		}
 		return Error::Internal { name, message, cause: Some(Box::new(cause)) };
 	}
 	// Keep a thrown plain value (not an Error) as the cause, as JSON.
@@ -766,6 +772,11 @@ fn adopt_plugin_crates(options: &mut Options) {
 			better_auth_mcp::adopt_host_plugin(p);
 		} else if p.id == better_auth_oauth_provider::PLUGIN_ID {
 			better_auth_oauth_provider::adopt_host_plugin(p);
+		}
+		// `cimd(...)`, which the shim gives the options its factory closes
+		// over.
+		if p.id == better_auth_cimd::PLUGIN_ID && p.rest.contains_key("options") {
+			better_auth_cimd::adopt_host_plugin(p);
 		}
 		// `oauthDeviceAuthorization()`: the device-authorization plugin with
 		// the provider's grant, which the shim marks.

@@ -1,0 +1,52 @@
+[package]
+name = "better-auth-cimd"
+version = "0.1.0"
+description = "Client ID Metadata Documents for the better-auth crate's OAuth provider: a Rust port of @better-auth/cimd, with an HTTPS transport that refuses to reach anything but the public internet."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+keywords = ["auth", "oauth", "cimd", "mcp", "better-auth"]
+categories = ["authentication", "web-programming"]
+
+[features]
+default = ["https"]
+# `HttpsFetch`, the transport a native server fetches documents with.
+https = ["dep:http", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:bytes", "dep:rustls", "dep:tokio-rustls", "dep:webpki-roots"]
+
+[dependencies]
+better-auth = { path = "../better-auth" }
+better-auth-oauth-provider = { path = "../better-auth-oauth-provider" }
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+futures = { version = "0.3", default-features = false, features = ["std", "alloc"] }
+indexmap = "2"
+regex-lite = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+http = { version = "1", optional = true }
+bytes = { version = "1", optional = true }
+http-body-util = { version = "0.1", optional = true }
+hyper = { version = "1", optional = true, features = ["client", "http1"] }
+hyper-util = { version = "0.1", optional = true, features = ["tokio"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", optional = true, features = ["net", "time", "rt"] }
+tokio-rustls = { version = "0.26", optional = true, default-features = false, features = ["ring", "tls12"] }
+webpki-roots = { version = "1", optional = true }
+
+[dev-dependencies]
+better-auth = { path = "../better-auth", features = ["sqlx-sqlite", "tower"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "io-util"] }
+http = "1"
+
+[[test]]
+name = "fetch"
+required-features = ["https"]
+
+[[test]]
+name = "cimd"
+required-features = ["https"]
