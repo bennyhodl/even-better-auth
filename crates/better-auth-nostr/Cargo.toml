@@ -39,7 +39,7 @@ better-auth = { path = "../better-auth", features = ["sqlx-sqlite", "tower"] }
 bytes = "1"
 http = "1"
 http-body-util = "0.1"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 tower-service = "0.3"
 

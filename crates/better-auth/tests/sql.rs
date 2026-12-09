@@ -117,7 +117,7 @@ async fn postgres() {
 	let url = std::env::var("POSTGRES_URL").expect("POSTGRES_URL");
 	let pool = sqlx::PgPool::connect(&url).await.unwrap();
 	for table in ["verification", "account", "session", "user"] {
-		sqlx::query(&format!("drop table if exists \"{table}\" cascade")).execute(&pool).await.unwrap();
+		sqlx::query(sqlx::AssertSqlSafe(format!("drop table if exists \"{table}\" cascade"))).execute(&pool).await.unwrap();
 	}
 	sign_up_in_out(Arc::new(SqlxExecutor::new(pool)), "postgres@example.com").await;
 }

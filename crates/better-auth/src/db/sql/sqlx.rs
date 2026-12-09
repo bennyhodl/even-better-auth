@@ -22,7 +22,7 @@ use crate::error::{Error, Result};
 /// What differs between sqlx databases: binding, decoding, results.
 pub trait Driver: Database {
 	const DIALECT: Dialect;
-	fn bind<'q>(q: Query<'q, Self, <Self as Database>::Arguments<'q>>, v: &SqlValue) -> Result<Query<'q, Self, <Self as Database>::Arguments<'q>>>;
+	fn bind<'q>(q: Query<'q, Self, <Self as Database>::Arguments>, v: &SqlValue) -> Result<Query<'q, Self, <Self as Database>::Arguments>>;
 	fn decode(row: &Self::Row, i: usize, type_name: &str) -> std::result::Result<Value, sqlx::Error>;
 	fn executed(r: &Self::QueryResult) -> Executed;
 }
@@ -72,12 +72,12 @@ where
 
 impl<DB: Driver> SqlxExecutor<DB>
 where
-	for<'q> <DB as Database>::Arguments<'q>: IntoArguments<'q, DB>,
+	<DB as Database>::Arguments: IntoArguments<DB>,
 	for<'c> &'c mut DB::Connection: Executor<'c, Database = DB>,
 	usize: ColumnIndex<DB::Row>,
 {
-	fn query<'q>(sql: &'q str, params: &[SqlValue]) -> Result<Query<'q, DB, <DB as Database>::Arguments<'q>>> {
-		let mut q = sqlx::query::<DB>(sql);
+	fn query<'q>(sql: &'q str, params: &[SqlValue]) -> Result<Query<'q, DB, <DB as Database>::Arguments>> {
+		let mut q = sqlx::query::<DB>(sqlx::AssertSqlSafe(sql));
 		for p in params {
 			q = DB::bind(q, p)?;
 		}
@@ -88,7 +88,7 @@ where
 #[async_trait::async_trait]
 impl<DB: Driver> SqlExecutor for SqlxExecutor<DB>
 where
-	for<'q> <DB as Database>::Arguments<'q>: IntoArguments<'q, DB>,
+	<DB as Database>::Arguments: IntoArguments<DB>,
 	for<'c> &'c mut DB::Connection: Executor<'c, Database = DB>,
 	usize: ColumnIndex<DB::Row>,
 {
@@ -158,7 +158,7 @@ fn number(f: f64) -> Value {
 impl Driver for sqlx::Sqlite {
 	const DIALECT: Dialect = Dialect::Sqlite;
 
-	fn bind<'q>(q: Query<'q, Self, <Self as Database>::Arguments<'q>>, v: &SqlValue) -> Result<Query<'q, Self, <Self as Database>::Arguments<'q>>> {
+	fn bind<'q>(q: Query<'q, Self, <Self as Database>::Arguments>, v: &SqlValue) -> Result<Query<'q, Self, <Self as Database>::Arguments>> {
 		Ok(match v.clone() {
 			SqlValue::Null(_) => q.bind(None::<String>),
 			SqlValue::Bool(b) => q.bind(i64::from(b)),
@@ -188,7 +188,7 @@ impl Driver for sqlx::Sqlite {
 impl Driver for sqlx::Postgres {
 	const DIALECT: Dialect = Dialect::Postgres;
 
-	fn bind<'q>(q: Query<'q, Self, <Self as Database>::Arguments<'q>>, v: &SqlValue) -> Result<Query<'q, Self, <Self as Database>::Arguments<'q>>> {
+	fn bind<'q>(q: Query<'q, Self, <Self as Database>::Arguments>, v: &SqlValue) -> Result<Query<'q, Self, <Self as Database>::Arguments>> {
 		Ok(match v.clone() {
 			SqlValue::Null(t) => match t {
 				SqlType::Bool => q.bind(None::<bool>),
@@ -237,7 +237,7 @@ impl Driver for sqlx::Postgres {
 impl Driver for sqlx::MySql {
 	const DIALECT: Dialect = Dialect::Mysql;
 
-	fn bind<'q>(q: Query<'q, Self, <Self as Database>::Arguments<'q>>, v: &SqlValue) -> Result<Query<'q, Self, <Self as Database>::Arguments<'q>>> {
+	fn bind<'q>(q: Query<'q, Self, <Self as Database>::Arguments>, v: &SqlValue) -> Result<Query<'q, Self, <Self as Database>::Arguments>> {
 		Ok(match v.clone() {
 			SqlValue::Null(_) => q.bind(None::<String>),
 			SqlValue::Bool(b) => q.bind(b),

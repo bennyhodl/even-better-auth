@@ -79,7 +79,7 @@ fn mapping(model: Option<&str>, fields: &[&str]) -> TableMapping {
 
 async fn server(url: &str) -> BetterAuth<App> {
 	let pool = sqlx::PgPool::connect(url).await.unwrap();
-	for statement in SCHEMA {
+	for &statement in SCHEMA {
 		sqlx::query(statement).execute(&pool).await.unwrap();
 	}
 	let mut options = Options {
