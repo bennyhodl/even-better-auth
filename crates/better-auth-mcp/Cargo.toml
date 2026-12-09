@@ -1,0 +1,33 @@
+[package]
+name = "better-auth-mcp"
+version = "0.1.0"
+description = "Model Context Protocol authorization for the better-auth crate: a Rust port of @better-auth/mcp. The MCP profile of the OAuth provider, and the token check of an MCP resource server."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+keywords = ["auth", "mcp", "oauth", "better-auth", "resource-server"]
+categories = ["authentication", "web-programming"]
+
+[features]
+default = ["provider"]
+# The `mcp(...)` plugin: the OAuth provider configured for MCP. Without it the
+# crate is only the resource server's token check.
+provider = ["dep:better-auth-oauth-provider"]
+
+[dependencies]
+better-auth = { path = "../better-auth" }
+better-auth-oauth-provider = { path = "../better-auth-oauth-provider", optional = true }
+async-trait = "0.1"
+http = "1"
+serde_json = "1"
+url = "2"
+
+[dev-dependencies]
+better-auth = { path = "../better-auth", features = ["sqlx-sqlite", "tower"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[[test]]
+name = "mcp"
+required-features = ["provider"]

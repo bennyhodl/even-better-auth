@@ -60,9 +60,14 @@ pub async fn consent_endpoint(ctx: &mut Ctx) -> Result<Reply> {
 		let redirect_uri = query.get("redirect_uri").map(String::from);
 		let trusted = resolve_trusted_redirect_uri(ctx, provider, Some(&client_id), redirect_uri.as_deref()).await;
 		let url = match trusted {
-			Some(uri) => {
-				format_error_url(&uri, "access_denied", "User denied access", query.get("state"), Some(&issuer(ctx, provider)), ResponseMode::Query)
-			}
+			Some(uri) => format_error_url(
+				&uri,
+				"access_denied",
+				"User denied access",
+				query.get("state"),
+				Some(&issuer(&ctx.auth, provider)),
+				ResponseMode::Query,
+			),
 			None => error_url(ctx, "access_denied", "User denied access"),
 		};
 		return ctx.json(json!({ "redirect": true, "url": url }));

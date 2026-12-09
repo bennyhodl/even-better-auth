@@ -33,16 +33,7 @@ pub fn no_store_headers() -> HeaderMap {
 	headers
 }
 
-/// `challengeHeaders`: `WWW-Authenticate`, exposed to cross-origin callers,
-/// since a browser hides it from them otherwise.
-pub fn challenge_headers(challenge: &str) -> HeaderMap {
-	let mut headers = HeaderMap::new();
-	if let Ok(value) = challenge.parse() {
-		headers.insert("www-authenticate", value);
-	}
-	headers.insert("access-control-expose-headers", "WWW-Authenticate".parse().unwrap());
-	headers
-}
+pub use better_auth::oauth2::challenge::challenge_headers;
 
 /// `parseBearerToken`: the credentials of an `Authorization: Bearer`
 /// header, `None` for another scheme or no header.

@@ -102,6 +102,13 @@ pub trait Plugin: std::any::Any + MaybeSend + MaybeSync {
 	fn rate_limit_windows(&self) -> Vec<i64> {
 		vec![]
 	}
+	/// The plugin this one is built on, as upstream spreads a plugin object
+	/// into another (`{ ...oauthProvider(options), onRequest }`): [`find`]
+	/// reaches it through this one, so code that reads the inner plugin's
+	/// state still finds it.
+	fn extends(&self) -> Option<&dyn Plugin> {
+		None
+	}
 }
 
 /// A plugin built outside this crate, carried in
@@ -176,7 +183,16 @@ pub fn complete(plugins: &[Arc<dyn Plugin>]) -> Vec<&str> {
 /// The built-in plugin of type `P` the server runs, for its endpoints to
 /// read their options.
 pub fn find<P: Plugin>(auth: &AuthContext) -> Option<&P> {
-	auth.plugins.iter().find_map(|p| (p.as_ref() as &dyn std::any::Any).downcast_ref::<P>())
+	auth.plugins.iter().find_map(|p| {
+		let mut plugin: Option<&dyn Plugin> = Some(p.as_ref());
+		while let Some(current) = plugin {
+			if let Some(found) = (current as &dyn std::any::Any).downcast_ref::<P>() {
+				return Some(found);
+			}
+			plugin = current.extends();
+		}
+		None
+	})
 }
 
 /// Before and after hooks, user hooks first.

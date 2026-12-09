@@ -94,6 +94,12 @@ impl OAuthProvider {
 		&self.options
 	}
 
+	/// `getIssuer`: the issuer the discovery documents publish, which a
+	/// resource server names as its authorization server.
+	pub fn issuer(&self, auth: &AuthContext) -> String {
+		crate::authorize::issuer(auth, self)
+	}
+
 	/// The registered extensions, in registration order.
 	pub fn extensions(&self) -> Vec<Arc<dyn Extension>> {
 		self.extensions.read().unwrap().clone()

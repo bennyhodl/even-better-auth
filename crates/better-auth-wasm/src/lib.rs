@@ -766,7 +766,11 @@ fn output_json(out: Output) -> Value {
 /// nothing of their JavaScript side runs.
 fn adopt_plugin_crates(options: &mut Options) {
 	for p in &mut options.plugins {
-		if p.id == better_auth_oauth_provider::PLUGIN_ID {
+		// `mcp(...)` is the provider plugin with the MCP resource, which the
+		// shim marks.
+		if p.id == better_auth_oauth_provider::PLUGIN_ID && p.rest.contains_key("mcpResource") {
+			better_auth_mcp::adopt_host_plugin(p);
+		} else if p.id == better_auth_oauth_provider::PLUGIN_ID {
 			better_auth_oauth_provider::adopt_host_plugin(p);
 		}
 		// `cimd(...)`, which the shim gives the options its factory closes

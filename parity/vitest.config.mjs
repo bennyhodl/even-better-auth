@@ -62,6 +62,8 @@ const redirects = new Map(
 		"packages/oauth-provider/src/device-code.ts": "mod/oauth-provider-device-code.ts",
 		// `cimd(...)` runs natively, given its options.
 		"packages/cimd/src/index.ts": "mod/cimd-index.ts",
+		// `mcp(...)` runs natively, marked with its resource.
+		"packages/mcp/src/plugin.ts": "mod/mcp-plugin.ts",
 	}).map(([from, to]) => [
 		path.join(upstream, from),
 		path.join(shimDir, to),
@@ -236,6 +238,15 @@ export default {
 				test: {
 					name: "cimd",
 					root: path.join(upstream, "packages/cimd"),
+				},
+			},
+			{
+				// The native port of `@better-auth/mcp`. Not part of the gate.
+				...shared,
+				extends: path.join(upstream, "packages/mcp/vitest.config.ts"),
+				test: {
+					name: "mcp",
+					root: path.join(upstream, "packages/mcp"),
 				},
 			},
 			// Scratch tests for debugging the bridge; not part of the gate. The

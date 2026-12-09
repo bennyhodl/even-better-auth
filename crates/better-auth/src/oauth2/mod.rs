@@ -3,6 +3,7 @@
 //! token endpoint authentication and ID token verification. For resource
 //! servers: access-token verification, in [`verify`].
 
+pub mod challenge;
 pub mod client_assertion;
 pub mod dpop;
 pub mod jwks;

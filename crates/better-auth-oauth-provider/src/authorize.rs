@@ -4,6 +4,7 @@
 //! answers with an authorization code.
 
 use better_auth::api::{Ctx, Endpoint, Reply};
+use better_auth::context::AuthContext;
 use better_auth::host::is_loopback_ip;
 use better_auth::runtime::boxed;
 use better_auth::validation::{self as v, Issue, IssueCode, Schema};
@@ -78,23 +79,23 @@ pub fn handle_redirect(ctx: &mut Ctx, uri: &str) -> Result<Reply> {
 }
 
 /// The issuer as configured: the JWT plugin's, else the base URL.
-fn configured_issuer(ctx: &Ctx, provider: &OAuthProvider) -> String {
+fn configured_issuer(auth: &AuthContext, provider: &OAuthProvider) -> String {
 	if provider.options().disable_jwt_plugin {
-		return ctx.auth.base_url.clone();
+		return auth.base_url.clone();
 	}
-	jwt_options(&ctx.auth).ok().and_then(|j| j.jwt.issuer.clone()).unwrap_or_else(|| ctx.auth.base_url.clone())
+	jwt_options(auth).ok().and_then(|j| j.jwt.issuer.clone()).unwrap_or_else(|| auth.base_url.clone())
 }
 
 /// `getIssuer`: the issuer identifier, without query, fragment or trailing
 /// slash (RFC 8414 §2).
-pub fn issuer(ctx: &Ctx, provider: &OAuthProvider) -> String {
-	validate_issuer_url(&configured_issuer(ctx, provider))
+pub fn issuer(auth: &AuthContext, provider: &OAuthProvider) -> String {
+	validate_issuer_url(&configured_issuer(auth, provider))
 }
 
 /// `getAcceptedIssuers`: every `iss` this server's tokens carry: the
 /// published issuer, and the configured one when it differs.
 pub fn accepted_issuers(ctx: &Ctx, provider: &OAuthProvider) -> Vec<String> {
-	let configured = configured_issuer(ctx, provider);
+	let configured = configured_issuer(&ctx.auth, provider);
 	let issuer = validate_issuer_url(&configured);
 	if configured == issuer { vec![issuer] } else { vec![issuer, configured] }
 }
@@ -203,7 +204,9 @@ pub async fn redirect_on_error(ctx: &mut Ctx, provider: &OAuthProvider, error: &
 	let text = |key: &str| raw.get(key).and_then(Value::as_str).map(String::from);
 	let trusted = resolve_trusted_redirect_uri(ctx, provider, text("client_id").as_deref(), text("redirect_uri").as_deref()).await;
 	let url = match trusted {
-		Some(uri) => format_error_url(&uri, error, description, text("state").as_deref(), Some(&issuer(ctx, provider)), derive_response_mode(&raw)),
+		Some(uri) => {
+			format_error_url(&uri, error, description, text("state").as_deref(), Some(&issuer(&ctx.auth, provider)), derive_response_mode(&raw))
+		}
 		None => error_url(ctx, error, description),
 	};
 	handle_redirect(ctx, &url)
@@ -217,7 +220,7 @@ fn client_error(ctx: &mut Ctx, provider: &OAuthProvider, query: &Map<String, Val
 		error,
 		description,
 		text("state"),
-		Some(&issuer(ctx, provider)),
+		Some(&issuer(&ctx.auth, provider)),
 		ResponseMode::Query,
 	);
 	handle_redirect(ctx, &url)
@@ -665,7 +668,7 @@ async fn redirect_with_authorization_code(ctx: &mut Ctx, provider: &OAuthProvide
 	if let Some(state) = grant.query.get("state").and_then(Value::as_str).filter(|s| !s.is_empty()) {
 		better_auth::url::set_query_param(&mut url, "state", state);
 	}
-	better_auth::url::set_query_param(&mut url, "iss", &issuer(ctx, provider));
+	better_auth::url::set_query_param(&mut url, "iss", &issuer(&ctx.auth, provider));
 	handle_redirect(ctx, url.as_str())
 }
 

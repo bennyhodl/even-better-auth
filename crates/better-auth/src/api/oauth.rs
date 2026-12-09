@@ -497,7 +497,7 @@ impl OAuthAccount {
 }
 
 /// `parseAdditionalUserInputFromProviderProfile`.
-async fn provider_profile_input(ctx: &Ctx, profile: &Map<String, Value>, action: Action) -> Result<Record> {
+pub async fn provider_profile_input(ctx: &Ctx, profile: &Map<String, Value>, action: Action) -> Result<Record> {
 	let fields = ctx.auth.schema.input_fields("user");
 	let allowed: Record =
 		profile.iter().filter(|(k, _)| fields.get(*k).and_then(|f| f.input) != Some(false)).map(|(k, v)| (k.clone(), v.clone())).collect();
