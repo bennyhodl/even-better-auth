@@ -6,7 +6,7 @@ members = ["crates/better-auth", "crates/better-auth-cimd", "crates/better-auth-
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/bennyhodl/even-better-auth"
-rust-version = "1.88"
+rust-version = "1.94"
 
 [profile.release]
 opt-level = "s"

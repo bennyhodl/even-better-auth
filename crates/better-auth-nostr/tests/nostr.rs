@@ -20,7 +20,7 @@ const NIP19_PUBKEY: &str = "7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794
 const NIP19_NPUB: &str = "npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg";
 
 async fn count(pool: &sqlx::SqlitePool, table: &str) -> i64 {
-	sqlx::query_scalar(&format!("SELECT count(*) FROM \"{table}\"")).fetch_one(pool).await.unwrap()
+	sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM \"{table}\""))).fetch_one(pool).await.unwrap()
 }
 
 fn refused(status: u16, message: &str) -> (u16, Value) {
