@@ -1,0 +1,48 @@
+[package]
+name = "better-auth-nostr"
+version = "0.1.0"
+description = "Sign in with Nostr for the better-auth crate: a Rust port of the better-auth-nostr plugin, with the same endpoints and table."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+keywords = ["auth", "authentication", "better-auth", "nostr", "nip-98"]
+categories = ["authentication", "web-programming"]
+
+[features]
+default = ["relays"]
+# Reads a new user's kind 0 profile from relays over WebSockets. Needs a tokio
+# runtime. Without it the plugin never opens a connection, and builds for
+# wasm32.
+relays = ["dep:futures-util", "dep:rustls", "dep:tokio", "dep:tokio-rustls", "dep:tokio-tungstenite", "dep:webpki-roots"]
+
+[dependencies]
+better-auth = { path = "../better-auth" }
+async-trait = "0.1"
+base64 = "0.22"
+bech32 = "0.11"
+hex = "0.4"
+indexmap = "2"
+k256 = { version = "0.13", default-features = false, features = ["schnorr", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+futures-util = { version = "0.3", optional = true, default-features = false, features = ["sink", "std"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", optional = true, features = ["net", "time"] }
+tokio-rustls = { version = "0.26", optional = true, default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite = { version = "0.29", optional = true, default-features = false, features = ["handshake"] }
+webpki-roots = { version = "1", optional = true }
+
+[dev-dependencies]
+better-auth = { path = "../better-auth", features = ["sqlx-sqlite", "tower"] }
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tower-service = "0.3"
+
+[[test]]
+name = "relay"
+required-features = ["relays"]
