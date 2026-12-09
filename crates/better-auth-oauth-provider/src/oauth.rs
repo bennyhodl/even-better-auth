@@ -123,6 +123,12 @@ impl OAuthProvider {
 		self.trusted_clients.lock().unwrap().insert(client_id.to_string(), client);
 	}
 
+	/// The model name `options.schema` gives `table`, which upstream passes
+	/// to the adapter in the places it reads one.
+	pub(crate) fn model(&self, table: &str) -> String {
+		self.options.schema.get(table).and_then(|t| t.model_name.clone()).filter(|m| !m.is_empty()).unwrap_or_else(|| table.to_string())
+	}
+
 	pub(crate) fn resource_state(&self) -> &ResourceState {
 		&self.resources
 	}

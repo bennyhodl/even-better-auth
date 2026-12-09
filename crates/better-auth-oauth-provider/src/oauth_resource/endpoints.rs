@@ -44,8 +44,8 @@ async fn authorized(ctx: &mut Ctx, provider: &OAuthProvider, action: ResourceAct
 	session.ok_or_else(|| ApiError::new("UNAUTHORIZED", None).into())
 }
 
-async fn find(ctx: &Ctx, identifier: &str) -> Result<Option<Record>> {
-	ctx.scope().adapter().find_one(RESOURCE, &[Where::eq("identifier", identifier)], None).await
+async fn find(ctx: &Ctx, provider: &OAuthProvider, identifier: &str) -> Result<Option<Record>> {
+	ctx.scope().adapter().find_one(&provider.model(RESOURCE), &[Where::eq("identifier", identifier)], None).await
 }
 
 /// A failed insert the unique index refused.
@@ -65,7 +65,7 @@ pub async fn create_resource_endpoint(ctx: &mut Ctx) -> Result<Reply> {
 	}
 	assert_identifier_valid(provider, &input.identifier).await?;
 	let row = resource_row(&input, &better_auth::time::now_iso());
-	let created = match ctx.scope().adapter().create(RESOURCE, row, false).await {
+	let created = match ctx.scope().adapter().create(&provider.model(RESOURCE), row, false).await {
 		Ok(created) => created,
 		Err(e) if is_duplicate(&e) => {
 			return Err(oauth_error("BAD_REQUEST", "invalid_request", format!("resource {} already exists", input.identifier)));
@@ -82,7 +82,7 @@ pub async fn list_resources_endpoint(ctx: &mut Ctx) -> Result<Reply> {
 	let auth = ctx.auth.clone();
 	let provider = crate::provider(&auth)?;
 	authorized(ctx, provider, ResourceAction::List, None).await?;
-	let rows = ctx.scope().adapter().find_many(better_auth::db::FindMany { model: RESOURCE.into(), ..Default::default() }).await?;
+	let rows = ctx.scope().adapter().find_many(better_auth::db::FindMany { model: provider.model(RESOURCE), ..Default::default() }).await?;
 	ctx.json(json!(rows))
 }
 
@@ -92,7 +92,7 @@ pub async fn get_resource_endpoint(ctx: &mut Ctx) -> Result<Reply> {
 	let provider = crate::provider(&auth)?;
 	let identifier = param(ctx, "identifier");
 	authorized(ctx, provider, ResourceAction::Read, Some(&identifier)).await?;
-	let row = find(ctx, &identifier).await?.ok_or_else(|| not_found(format!("resource {identifier} not found")))?;
+	let row = find(ctx, provider, &identifier).await?.ok_or_else(|| not_found(format!("resource {identifier} not found")))?;
 	ctx.json(Value::Object(row))
 }
 
@@ -103,7 +103,7 @@ pub async fn update_resource_endpoint(ctx: &mut Ctx) -> Result<Reply> {
 	let provider = crate::provider(&auth)?;
 	let identifier = param(ctx, "identifier");
 	authorized(ctx, provider, ResourceAction::Update, Some(&identifier)).await?;
-	if find(ctx, &identifier).await?.is_none() {
+	if find(ctx, provider, &identifier).await?.is_none() {
 		return Err(not_found(format!("resource {identifier} not found")));
 	}
 	let mut update = Record::new();
@@ -114,10 +114,10 @@ pub async fn update_resource_endpoint(ctx: &mut Ctx) -> Result<Reply> {
 		}
 	}
 	let by_identifier = [Where::eq("identifier", identifier.as_str())];
-	ctx.scope().adapter().update(RESOURCE, &by_identifier, update).await?;
+	ctx.scope().adapter().update(&provider.model(RESOURCE), &by_identifier, update).await?;
 	invalidate_resource_cache(provider, &identifier);
 	// An update need not return the row as stored: read it back.
-	let refreshed = find(ctx, &identifier).await?.ok_or_else(|| not_found(format!("resource {identifier} not found")))?;
+	let refreshed = find(ctx, provider, &identifier).await?.ok_or_else(|| not_found(format!("resource {identifier} not found")))?;
 	ctx.json(Value::Object(refreshed))
 }
 
@@ -128,10 +128,10 @@ pub async fn delete_resource_endpoint(ctx: &mut Ctx) -> Result<Reply> {
 	let provider = crate::provider(&auth)?;
 	let identifier = param(ctx, "identifier");
 	authorized(ctx, provider, ResourceAction::Delete, Some(&identifier)).await?;
-	if find(ctx, &identifier).await?.is_none() {
+	if find(ctx, provider, &identifier).await?.is_none() {
 		return Err(not_found(format!("resource {identifier} not found")));
 	}
-	ctx.scope().adapter().delete(RESOURCE, &[Where::eq("identifier", identifier.as_str())]).await?;
+	ctx.scope().adapter().delete(&provider.model(RESOURCE), &[Where::eq("identifier", identifier.as_str())]).await?;
 	invalidate_resource_cache(provider, &identifier);
 	ctx.json(json!({ "deleted": true }))
 }
@@ -144,16 +144,16 @@ pub async fn link_client_resource_endpoint(ctx: &mut Ctx) -> Result<Reply> {
 	let client_id = param(ctx, "client_id");
 	let session = ctx.session_from_ctx(false, false).await?;
 	assert_resource_privileges(ctx, provider, session.as_ref(), ResourceAction::Link, Some(&resource_id)).await?;
-	if find(ctx, &resource_id).await?.is_none() {
+	if find(ctx, provider, &resource_id).await?.is_none() {
 		return Err(not_found(format!("resource {resource_id} not found")));
 	}
 	let db = ctx.scope().adapter().clone();
-	if db.find_one(CLIENT, &[Where::eq("clientId", client_id.as_str())], None).await?.is_none() {
+	if db.find_one(&provider.model(CLIENT), &[Where::eq("clientId", client_id.as_str())], None).await?.is_none() {
 		return Err(not_found(format!("client {client_id} not found")));
 	}
 	// The compound unique index makes the optimistic insert safe.
 	let link = json!({ "clientId": client_id, "resourceId": resource_id, "createdAt": better_auth::time::now_iso() });
-	match db.create(CLIENT_RESOURCE, link.as_object().cloned().unwrap_or_default(), false).await {
+	match db.create(&provider.model(CLIENT_RESOURCE), link.as_object().cloned().unwrap_or_default(), false).await {
 		Ok(_) => ctx.json(json!({ "linked": true })),
 		Err(e) if is_duplicate(&e) => ctx.json(json!({ "linked": true, "alreadyLinked": true })),
 		Err(e) => Err(e),
@@ -169,6 +169,6 @@ pub async fn unlink_client_resource_endpoint(ctx: &mut Ctx) -> Result<Reply> {
 	let session = ctx.session_from_ctx(false, false).await?;
 	assert_resource_privileges(ctx, provider, session.as_ref(), ResourceAction::Unlink, Some(&resource_id)).await?;
 	let link = [Where::eq("clientId", client_id.as_str()), Where::eq("resourceId", resource_id.as_str())];
-	ctx.scope().adapter().delete_many(CLIENT_RESOURCE, &link).await?;
+	ctx.scope().adapter().delete_many(&provider.model(CLIENT_RESOURCE), &link).await?;
 	ctx.json(json!({ "unlinked": true }))
 }

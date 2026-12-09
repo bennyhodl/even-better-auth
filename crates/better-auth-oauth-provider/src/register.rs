@@ -649,6 +649,7 @@ async fn persist(ctx: &mut Ctx, provider: &OAuthProvider, input: Registration) -
 
 	let existing = input.existing_client.clone().filter(|_| is_document);
 	let discovery_id = input.client_discovery_id.clone().filter(|_| is_document);
+	let (client_model, link_model) = (provider.model(CLIENT), provider.model(CLIENT_RESOURCE));
 	let collision: Mutex<Option<Collision>> = Mutex::new(None);
 	let scope = ctx.scope().clone();
 	let stored = scope
@@ -677,7 +678,7 @@ async fn persist(ctx: &mut Ctx, provider: &OAuthProvider, input: Registration) -
 							Where::eq("clientId", client_id.as_str()),
 							Where::eq("clientDiscoveryId", discovery_id.clone().map_or(Value::Null, Value::String)),
 						];
-						let updated = db.update(CLIENT, &by_owner, refreshed).await?;
+						let updated = db.update(&client_model, &by_owner, refreshed).await?;
 						let Some(updated) = updated else { return Err(oauth_error("BAD_REQUEST", "invalid_client", "client no longer exists")) };
 						(updated, false)
 					}
@@ -685,7 +686,7 @@ async fn persist(ctx: &mut Ctx, provider: &OAuthProvider, input: Registration) -
 						let mut data = schema;
 						data.insert("createdAt".into(), json!(iso_at(iat)));
 						data.insert("updatedAt".into(), json!(iso_at(iat)));
-						match db.create(CLIENT, data, false).await {
+						match db.create(&client_model, data, false).await {
 							Ok(client) => (client, true),
 							Err(e) if is_document && better_auth::db::is_unique_violation(&e) => {
 								*collision.lock().unwrap() = Some(Collision { resource_id: None, cause: e.clone() });
@@ -699,7 +700,7 @@ async fn persist(ctx: &mut Ctx, provider: &OAuthProvider, input: Registration) -
 					vec![]
 				} else {
 					let query = better_auth::db::FindMany {
-						model: CLIENT_RESOURCE.into(),
+						model: link_model.clone(),
 						r#where: vec![Where::eq("clientId", client_id.as_str())],
 						..Default::default()
 					};
@@ -708,7 +709,7 @@ async fn persist(ctx: &mut Ctx, provider: &OAuthProvider, input: Registration) -
 				let now = better_auth::time::now_iso();
 				for resource_id in resources.iter().filter(|r| !linked.contains(r)) {
 					let link = json!({ "clientId": client_id, "resourceId": resource_id, "createdAt": now });
-					if let Err(e) = db.create(CLIENT_RESOURCE, link.as_object().cloned().unwrap_or_default(), false).await {
+					if let Err(e) = db.create(&link_model, link.as_object().cloned().unwrap_or_default(), false).await {
 						if is_document && better_auth::db::is_unique_violation(&e) {
 							*collision.lock().unwrap() = Some(Collision { resource_id: Some(resource_id.clone()), cause: e.clone() });
 						}
@@ -928,13 +929,13 @@ pub async fn register_client_metadata_document(
 	// Another request registered the client first: refresh what it stored,
 	// if it is this discovery's.
 	let db = ctx.scope().adapter().clone();
-	let current = db.find_one(CLIENT, &[Where::eq("clientId", document.client_id.as_str())], None).await?;
+	let current = db.find_one(&provider.model(CLIENT), &[Where::eq("clientId", document.client_id.as_str())], None).await?;
 	let Some(current) = current.filter(|c| c.get("clientDiscoveryId").and_then(Value::as_str) == Some(document.client_discovery_id.as_str())) else {
 		return Err(collision.cause);
 	};
 	if let Some(resource_id) = &collision.resource_id {
 		let link = [Where::eq("clientId", document.client_id.as_str()), Where::eq("resourceId", resource_id.as_str())];
-		if db.find_one(CLIENT_RESOURCE, &link, None).await?.is_none() {
+		if db.find_one(&provider.model(CLIENT_RESOURCE), &link, None).await?.is_none() {
 			return Err(collision.cause);
 		}
 	}

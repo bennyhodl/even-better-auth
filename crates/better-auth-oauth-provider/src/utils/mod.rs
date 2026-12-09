@@ -91,7 +91,7 @@ pub async fn get_client(ctx: &mut Ctx, provider: &OAuthProvider, client_id: &str
 	if let Some(trusted) = provider.cached_trusted_client(client_id).filter(|c| is_absent(c.get("clientDiscoveryId"))) {
 		return Ok(Some(trusted));
 	}
-	let found = ctx.scope().adapter().find_one(CLIENT, &[Where::eq("clientId", client_id)], None).await?;
+	let found = ctx.scope().adapter().find_one(&provider.model(CLIENT), &[Where::eq("clientId", client_id)], None).await?;
 	let discoveries = provider.client_discoveries();
 	match found {
 		Some(client) if !is_absent(client.get("clientDiscoveryId")) => {

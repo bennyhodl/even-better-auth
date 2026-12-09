@@ -488,3 +488,30 @@ async fn a_database_the_typescript_server_made_opens_unchanged() {
 	let (_, migrated) = server(mcp()).await;
 	assert_eq!(shape(&migrated).await, shape(&pool).await);
 }
+
+#[tokio::test]
+async fn the_tables_take_the_names_the_options_give_them() {
+	let mut schema = indexmap::IndexMap::new();
+	let renamed = |model: &str, fields: &[(&str, &str)]| better_auth::options::TableOptions {
+		model_name: Some(model.into()),
+		fields: fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+		..Default::default()
+	};
+	schema.insert("oauthClient".to_string(), renamed("oauth_clients", &[("clientId", "client_id")]));
+	schema.insert("oauthClientResource".to_string(), renamed("oauth_client_resources", &[]));
+	let resource = "https://mcp.example.com/mcp";
+	let plugin = oauth::Options {
+		schema,
+		resources: vec![oauth::ResourceInput::Identifier(resource.into())],
+		client_registration_default_resources: strings(&[resource]),
+		..mcp()
+	};
+	let (auth, pool) = server(plugin).await;
+	let (status, _, client) =
+		post(&auth, "/oauth2/register", None, json!({ "redirect_uris": ["http://127.0.0.1:9/cb"], "token_endpoint_auth_method": "none" })).await;
+	assert_eq!((status, &client["resources"]), (201, &json!([resource])), "{client}");
+	let stored: String = sqlx::query_scalar("SELECT client_id FROM oauth_clients").fetch_one(&pool).await.unwrap();
+	assert_eq!(stored, client["client_id"].as_str().unwrap());
+	let links: i64 = sqlx::query_scalar("SELECT count(*) FROM oauth_client_resources").fetch_one(&pool).await.unwrap();
+	assert_eq!(links, 1);
+}

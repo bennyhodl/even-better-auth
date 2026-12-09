@@ -97,7 +97,7 @@ pub async fn get_resource(auth: &AuthContext, provider: &OAuthProvider, identifi
 	if cached && let Some(row) = provider.resource_state().cache.lock().unwrap().get(identifier) {
 		return Ok(Some(row.clone()));
 	}
-	let row = auth.adapter.find_one(RESOURCE, &[Where::eq("identifier", identifier)], None).await?;
+	let row = auth.adapter.find_one(&provider.model(RESOURCE), &[Where::eq("identifier", identifier)], None).await?;
 	if cached && let Some(row) = &row {
 		provider.resource_state().cache.lock().unwrap().insert(identifier.to_string(), row.clone());
 	}
@@ -157,6 +157,7 @@ async fn seed_resources(
 ) -> Result<()> {
 	let options = provider.options();
 	let mode = options.resource_seed_mode.unwrap_or_default();
+	let model = provider.model(RESOURCE);
 	for entry in &options.resources {
 		let raw = entry.input();
 		if is_complete(&raw) {
@@ -179,8 +180,8 @@ async fn seed_resources(
 		}
 		let by_identifier = [Where::eq("identifier", input.identifier.as_str())];
 		let now = better_auth::time::now_iso();
-		if auth.adapter.find_one(RESOURCE, &by_identifier, None).await?.is_none() {
-			match auth.adapter.create(RESOURCE, resource_row(&input, &now), false).await {
+		if auth.adapter.find_one(&model, &by_identifier, None).await?.is_none() {
+			match auth.adapter.create(&model, resource_row(&input, &now), false).await {
 				Ok(_) => {
 					on_seeded(&raw);
 					continue;
@@ -188,7 +189,7 @@ async fn seed_resources(
 				// Another process inserted the row first: the seed goes on as
 				// for an existing row.
 				Err(e) => {
-					let raced = auth.adapter.find_one(RESOURCE, &by_identifier, None).await.ok().flatten();
+					let raced = auth.adapter.find_one(&model, &by_identifier, None).await.ok().flatten();
 					if raced.is_none() {
 						return Err(e);
 					}
@@ -204,7 +205,7 @@ async fn seed_resources(
 		if is_complete(&raw) {
 			continue;
 		}
-		auth.adapter.update(RESOURCE, &by_identifier, seed_update(&input, mode, &now)).await?;
+		auth.adapter.update(&model, &by_identifier, seed_update(&input, mode, &now)).await?;
 		on_seeded(&raw);
 	}
 	Ok(())
@@ -216,7 +217,8 @@ pub async fn seed_resources_once(auth: &AuthContext, provider: &OAuthProvider) -
 	let options = provider.options();
 	if options.resource_seed_scope.as_deref() == Some("process") {
 		let mode = options.resource_seed_mode.unwrap_or_default();
-		let key = |input: &OAuthResourceInput| json!([RESOURCE, format!("{mode:?}"), input]).to_string();
+		let model = provider.model(RESOURCE);
+		let key = |input: &OAuthResourceInput| json!([model, format!("{mode:?}"), input]).to_string();
 		return seed_resources(auth, provider, |input| entry_seeded(&key(input)), |input| mark_entry_seeded(key(input))).await;
 	}
 	let state = provider.resource_state();
